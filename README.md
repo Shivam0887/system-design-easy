@@ -1,0 +1,47 @@
+# System Design Easy
+
+Visual, sequential 2.5D isometric explainers for system design, networking, infrastructure, and technical concepts - built for classroom-style learning and direct screen recording in horizontal (16:9), vertical (9:16), and square (1:1) formats.
+
+## Run
+
+```bash
+npm install
+npm run dev
+```
+
+## Build
+
+```bash
+npm run build     # builds to dist/
+npm run preview   # serve the production build
+```
+
+## Built-in screen recorder
+
+The topbar **Record** button opens a browser-only recorder. Nothing is uploaded and no backend is involved.
+
+- **Lesson Stage** records only the animated stage frame. Choose **This Tab** in the browser picker; the stage is cropped live with Chromium's `CropTarget` (Chrome / Edge).
+- **Custom Area** records any screen, window, or tab, then lets you drag/resize a crop frame with free, 16:9, 4:3, 9:16, 4:5, 1:1, or lesson-matched aspect ratios.
+- **Full Display** records the selected surface as-is.
+- Video: 24 / 30 / 60 fps, compact / balanced / high quality presets, optional max output height, MP4 (H.264/AAC) with WebM (VP9/Opus) fallback, even output dimensions.
+- Audio: tab/system audio from `getDisplayMedia`, an optional microphone with device picker, gain, voice cleanup, mute, and live level meters. Microphone and system audio are mixed through Web Audio.
+- Controls: 3-2-1 countdown, pause/resume, manual stop, live timer/size HUD, auto or manual download.
+- Playback is entirely manual. The recorder never starts or stops lesson playback or advances steps.
+
+Browser support: `localhost` or HTTPS is required. Chrome / Edge are recommended for stage cropping and tab/system audio. On Windows, choose **Entire Screen** and enable **Share system audio** for desktop sound; sharing a tab captures tab audio where the browser supports it. macOS browsers usually expose tab audio only, so use a microphone or a virtual audio device for system sound. Firefox and Safari fall back to Custom Area / Full Display and may use WebM. In Custom Area and Full Display modes, the floating recording HUD is part of the captured pixels; Lesson Stage excludes it.
+
+## Architecture
+
+- `src/diagram/iso.js` - 2:1 isometric projection, safe-zone auto-fit, rounded rings, hulls, prisms, and arc-length pipe slicing/sampling.
+- `src/diagram/palette.js` - semantic pastel fill + 1px stroke palette tokens (Light and Dark themes).
+- `src/diagram/shapes.js` - exact 2.5D isometric shapes (`laptop`, `phone`, `router`, `switch`, `hub`, `modem`, `firewall`, `server`, `database`, `cloud`, `submarineCable`, `tableCard`, `sequenceBridge`, `layerStack`, `encapsulation`, `stageNode`, `envelope`, `postOffice`, `mailbox`, `house`, `truck`, `packetToken`, `zonePlate`, `labelPill`).
+- `src/diagram/timeline.js` - deterministic sequential phase scheduler (`play`, `pause`, `restart`, `seekPhase`, `setSpeed`).
+- `src/diagram/engine.js` - declarative diagram spec validator, responsive aspect layout resolver (`16:9`, `9:16`, `1:1`), layered SVG renderer, and animation loop.
+- `src/lessons/` - declarative topic modules (`internet.js`, registered in `index.js`).
+- `src/main.js` - app shell, collapsible sidebar, creator visual studio controls, lecture notes drawer, clean recording mode, and sequential playback.
+- `src/recorder/recorder.js` - `getDisplayMedia` + `MediaRecorder` engine, format/capability detection, bitrate presets, pause/resume, and teardown.
+- `src/recorder/audio.js` - system/tab + microphone capture, Web Audio mixing, gain/mute, and level metering.
+- `src/recorder/regions.js` - normalized crop geometry and the `requestVideoFrameCallback` canvas cropper for Custom Area.
+- `src/recorder/recorder-ui.js` - recorder launcher, setup dialog, crop editor, recording HUD, countdown, and result/download view.
+- `src/recorder/recorder.css` - recorder-specific styles using the existing warm paper/ink tokens.
+- `src/styles.css` - warm paper/ink theme, 1px hairline SVG styling, Light/Dark palette tokens, responsive and recording-ready layouts.
