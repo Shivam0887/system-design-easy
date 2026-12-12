@@ -139,159 +139,167 @@ const initialTheme = themeNow();
 app.innerHTML = `
   <div class="window">
     <header class="topbar">
-      <div class="brand" aria-label="System Design Easy">
-        <svg class="logo" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M16 10.6V15.4M8.2 19.4V15.4H23.8V18.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
-          <rect x="9" y="2.4" width="14" height="8.6" rx="2.6" fill="var(--iso-amber-body)" stroke="currentColor" stroke-width="1.5"/>
-          <rect x="2" y="19.4" width="12.4" height="9" rx="2.6" fill="var(--iso-blue-body)" stroke="currentColor" stroke-width="1.5"/>
-          <rect x="17.6" y="19.4" width="12.4" height="9" rx="2.6" fill="var(--iso-mint-body)" stroke="currentColor" stroke-width="1.5"/>
-        </svg>
-        <span class="brand__name" id="brand-name">System Design Easy</span>
+      <div class="topbar-left">
+        <div class="brand" aria-label="System Design Easy">
+          <svg class="logo" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M16 10.6V15.4M8.2 19.4V15.4H23.8V18.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+            <rect x="9" y="2.4" width="14" height="8.6" rx="2.6" fill="var(--iso-amber-body)" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="2" y="19.4" width="12.4" height="9" rx="2.6" fill="var(--iso-blue-body)" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="17.6" y="19.4" width="12.4" height="9" rx="2.6" fill="var(--iso-mint-body)" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+          <span class="brand__name" id="brand-name">System Design Easy</span>
+        </div>
+
+        <button class="sidebar-toggle" id="sidebar-toggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">‹</button>
+        <span class="topic-crumb" id="topic-crumb"></span>
       </div>
 
-      <button class="sidebar-toggle" id="sidebar-toggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">‹</button>
-      <span class="topic-crumb" id="topic-crumb"></span>
-
       <div class="spacer"></div>
-
       <div class="playback" role="group" aria-label="Playback controls">
-        <button class="pb-btn pb-btn--primary" id="play-toggle" type="button" title="Play or Pause (Space)">⏸ Pause</button>
-        <button class="pb-btn" id="restart-btn" type="button" title="Restart step (R)">↻ Restart</button>
-        <button class="pb-btn is-on" id="autonext-toggle" type="button" aria-pressed="true" title="Automatically advance to the next step">Auto-Next: ON</button>
-        <button class="pb-btn" id="loop-toggle" type="button" aria-pressed="false" title="Loop continuously back to Step 1">Loop: OFF</button>
+        <button class="pb-btn pb-btn--primary" id="play-toggle" type="button" title="Play or Pause (Space)"><span class="pb-ico" id="play-icon" aria-hidden="true">⏸</span><span class="pb-label" id="play-label">Pause</span></button>
+        <button class="pb-btn" id="restart-btn" type="button" title="Restart step (R)" aria-label="Restart step"><span class="pb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg></span><span class="pb-label">Restart</span></button>
+        <button class="pb-btn is-on" id="autonext-toggle" type="button" aria-pressed="true" title="Automatically advance to the next step"><span class="pb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></span><span class="pb-label">Auto-Next: ON</span></button>
+        <button class="pb-btn" id="loop-toggle" type="button" aria-pressed="false" title="Loop continuously back to Step 1"><span class="pb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg></span><span class="pb-label">Loop: OFF</span></button>
         <button class="pb-btn pb-btn--speed" id="speed-btn" type="button" title="Cycle playback speed">1x</button>
         <span class="pb-timer" id="pb-timer">00:00 / 00:00</span>
       </div>
 
-      <div class="studio-wrap" id="studio-wrap">
-        <button class="pb-btn" id="studio-btn" type="button" aria-expanded="false" aria-controls="studio-popover" title="Customize recording format and framing">Format: 16:9</button>
-        <div class="studio-popover" id="studio-popover" role="dialog" aria-label="Recording format and framing">
-          <div class="studio-tabs" role="tablist" aria-label="Studio settings sections">
-            <button class="studio-tab is-active" type="button" role="tab" aria-selected="true" data-studio-tab="format">Format</button>
-            <button class="studio-tab" type="button" role="tab" aria-selected="false" data-studio-tab="record">Recording</button>
+      <div class="topbar-end" id="topbar-end">
+        <div class="topbar-actions" id="topbar-actions" role="group" aria-label="More controls">
+          <div class="studio-wrap" id="studio-wrap">
+            <button class="pb-btn" id="studio-btn" type="button" aria-expanded="false" aria-controls="studio-popover" title="Customize recording format and framing">Format: 16:9</button>
           </div>
 
-          <div class="studio-pane is-active" data-studio-pane="format">
-            <div>
-              <span class="studio-sec__label">Horizontal Recording</span>
-              <div class="studio-pills studio-pills--3">
-                <button class="studio-chip" type="button" data-aspect-opt="16:9">16:9 Widescreen</button>
-                <button class="studio-chip" type="button" data-aspect-opt="4:3">4:3 Classic</button>
-                <button class="studio-chip" type="button" data-aspect-opt="auto">Full Stage</button>
-              </div>
-            </div>
+          <button class="pb-btn is-on" id="notes-btn" type="button" aria-expanded="true" aria-controls="notes-drawer" title="Show or hide explanation panel (N)">Explanation</button>
+          <button class="pb-btn" id="record-btn" type="button" aria-pressed="false" title="Distraction-free recording view (F)">Record View</button>
+        </div>
+        <button class="theme-btn" id="theme" type="button" title="Switch theme" aria-label="Switch theme">${initialTheme === 'dark' ? '☀️' : '🌙'}</button>
+        <button class="mobile-more" id="mobile-more" type="button" aria-label="More controls" aria-expanded="false" aria-controls="topbar-actions">⋮</button>
+      </div>
 
-            <div>
-              <span class="studio-sec__label">Vertical &amp; Square</span>
-              <div class="studio-pills studio-pills--3">
-                <button class="studio-chip" type="button" data-aspect-opt="9:16">9:16 Shorts</button>
-                <button class="studio-chip" type="button" data-aspect-opt="4:5">4:5 Feed</button>
-                <button class="studio-chip" type="button" data-aspect-opt="1:1">1:1 Square</button>
-              </div>
-            </div>
-
-            <div id="studio-offset-group">
-              <span class="studio-sec__label">Vertical Diagram Position</span>
-              <div class="studio-pills studio-pills--3">
-                <button class="studio-chip" type="button" data-offset-opt="-45">High</button>
-                <button class="studio-chip" type="button" data-offset-opt="0">Center</button>
-                <button class="studio-chip" type="button" data-offset-opt="40">Low</button>
-              </div>
-            </div>
-
-            <div>
-              <span class="studio-sec__label">Diagram Scale</span>
-              <div class="studio-pills studio-pills--4">
-                <button class="studio-chip" type="button" data-scale-opt="0.85">85%</button>
-                <button class="studio-chip" type="button" data-scale-opt="1">100%</button>
-                <button class="studio-chip" type="button" data-scale-opt="1.15">115%</button>
-                <button class="studio-chip" type="button" data-scale-opt="1.3">130%</button>
-              </div>
-            </div>
-
-            <div>
-              <span class="studio-sec__label">Surround Area (Outside Frame)</span>
-              <div class="studio-pills studio-pills--3">
-                <button class="studio-chip" type="button" data-surround-opt="matte">Matte</button>
-                <button class="studio-chip" type="button" data-surround-opt="theater">Theater</button>
-                <button class="studio-chip" type="button" data-surround-opt="flat">Flat</button>
-              </div>
-            </div>
-
-            <div class="studio-checks">
-              <label class="studio-check">
-                <span>Borderless Frame (Clean Crop)</span>
-                <input type="checkbox" id="opt-borderless" />
-              </label>
-              <label class="studio-check" id="safezone-row">
-                <span id="safezone-row-label">Broadcast Safe Zone Guide</span>
-                <input type="checkbox" id="opt-safezones" />
-              </label>
+      <div class="studio-scrim" id="studio-scrim" aria-hidden="true" hidden></div>
+      <div class="studio-popover" id="studio-popover" role="dialog" aria-label="Recording format and framing">
+        <div class="studio-tabs" role="tablist" aria-label="Studio settings sections">
+          <button class="studio-tab is-active" type="button" role="tab" aria-selected="true" data-studio-tab="format">Format</button>
+          <button class="studio-tab" type="button" role="tab" aria-selected="false" data-studio-tab="record">Recording</button>
+        </div>
+  
+        <div class="studio-pane is-active" data-studio-pane="format">
+          <div>
+            <span class="studio-sec__label">Horizontal Recording</span>
+            <div class="studio-pills studio-pills--3">
+              <button class="studio-chip" type="button" data-aspect-opt="16:9">16:9 Widescreen</button>
+              <button class="studio-chip" type="button" data-aspect-opt="4:3">4:3 Classic</button>
+              <button class="studio-chip" type="button" data-aspect-opt="auto">Full Stage</button>
             </div>
           </div>
-
-          <div class="studio-pane" data-studio-pane="record">
-            <div>
-              <span class="studio-sec__label">Phase Caption Placement</span>
-              <div class="studio-pills studio-pills--3">
-                <button class="studio-chip" type="button" data-caption-pos-opt="bottom">Bottom</button>
-                <button class="studio-chip" type="button" data-caption-pos-opt="top">Top</button>
-                <button class="studio-chip" type="button" data-caption-pos-opt="none">Hidden</button>
-              </div>
+  
+          <div>
+            <span class="studio-sec__label">Vertical &amp; Square</span>
+            <div class="studio-pills studio-pills--3">
+              <button class="studio-chip" type="button" data-aspect-opt="9:16">9:16 Shorts</button>
+              <button class="studio-chip" type="button" data-aspect-opt="4:5">4:5 Feed</button>
+              <button class="studio-chip" type="button" data-aspect-opt="1:1">1:1 Square</button>
             </div>
-
-            <div>
-              <span class="studio-sec__label">Caption Bar Style</span>
-              <div class="studio-pills studio-pills--3">
-                <button class="studio-chip" type="button" data-caption-style-opt="card">Card</button>
-                <button class="studio-chip" type="button" data-caption-style-opt="minimal">Minimal</button>
-                <button class="studio-chip" type="button" data-caption-style-opt="contrast">High Contrast</button>
-              </div>
+          </div>
+  
+          <div id="studio-offset-group">
+            <span class="studio-sec__label">Vertical Diagram Position</span>
+            <div class="studio-pills studio-pills--3">
+              <button class="studio-chip" type="button" data-offset-opt="-45">High</button>
+              <button class="studio-chip" type="button" data-offset-opt="0">Center</button>
+              <button class="studio-chip" type="button" data-offset-opt="40">Low</button>
             </div>
-
-            <div class="studio-checks">
-              <span class="studio-sec__label">On-Screen Overlays</span>
-              <label class="studio-check">
-                <span>Step Title &amp; Layer Pill</span>
-                <input type="checkbox" id="opt-header" />
-              </label>
-              <label class="studio-check">
-                <span>Live Metrics Chips</span>
-                <input type="checkbox" id="opt-metrics" />
-              </label>
-              <label class="studio-check">
-                <span>Flow Legend Bar</span>
-                <input type="checkbox" id="opt-legend" />
-              </label>
-              <label class="studio-check">
-                <span>Plain-English Summary</span>
-                <input type="checkbox" id="opt-plain" />
-              </label>
-              <label class="studio-check">
-                <span>Context Link ("Builds on...")</span>
-                <input type="checkbox" id="opt-builds" />
-              </label>
-              <label class="studio-check">
-                <span>Progress Bar</span>
-                <input type="checkbox" id="opt-progress" />
-              </label>
-              <label class="studio-check">
-                <span>3-2-1 Countdown on Record Play</span>
-                <input type="checkbox" id="opt-countdown" />
-              </label>
+          </div>
+  
+          <div>
+            <span class="studio-sec__label">Diagram Scale</span>
+            <div class="studio-pills studio-pills--4">
+              <button class="studio-chip" type="button" data-scale-opt="0.85">85%</button>
+              <button class="studio-chip" type="button" data-scale-opt="1">100%</button>
+              <button class="studio-chip" type="button" data-scale-opt="1.15">115%</button>
+              <button class="studio-chip" type="button" data-scale-opt="1.3">130%</button>
             </div>
-
-            <div>
-              <label class="studio-sec__label" for="opt-watermark">Watermark / Handle Badge</label>
-              <input class="studio-input" id="opt-watermark" type="text" maxlength="32" placeholder="@yourhandle (optional)" />
+          </div>
+  
+          <div>
+            <span class="studio-sec__label">Surround Area (Outside Frame)</span>
+            <div class="studio-pills studio-pills--3">
+              <button class="studio-chip" type="button" data-surround-opt="matte">Matte</button>
+              <button class="studio-chip" type="button" data-surround-opt="theater">Theater</button>
+              <button class="studio-chip" type="button" data-surround-opt="flat">Flat</button>
             </div>
+          </div>
+  
+          <div class="studio-checks">
+            <label class="studio-check">
+              <span>Borderless Frame (Clean Crop)</span>
+              <input type="checkbox" id="opt-borderless" />
+            </label>
+            <label class="studio-check" id="safezone-row">
+              <span id="safezone-row-label">Broadcast Safe Zone Guide</span>
+              <input type="checkbox" id="opt-safezones" />
+            </label>
+          </div>
+        </div>
+  
+        <div class="studio-pane" data-studio-pane="record">
+          <div>
+            <span class="studio-sec__label">Phase Caption Placement</span>
+            <div class="studio-pills studio-pills--3">
+              <button class="studio-chip" type="button" data-caption-pos-opt="bottom">Bottom</button>
+              <button class="studio-chip" type="button" data-caption-pos-opt="top">Top</button>
+              <button class="studio-chip" type="button" data-caption-pos-opt="none">Hidden</button>
+            </div>
+          </div>
+  
+          <div>
+            <span class="studio-sec__label">Caption Bar Style</span>
+            <div class="studio-pills studio-pills--3">
+              <button class="studio-chip" type="button" data-caption-style-opt="card">Card</button>
+              <button class="studio-chip" type="button" data-caption-style-opt="minimal">Minimal</button>
+              <button class="studio-chip" type="button" data-caption-style-opt="contrast">High Contrast</button>
+            </div>
+          </div>
+  
+          <div class="studio-checks">
+            <span class="studio-sec__label">On-Screen Overlays</span>
+            <label class="studio-check">
+              <span>Step Title &amp; Layer Pill</span>
+              <input type="checkbox" id="opt-header" />
+            </label>
+            <label class="studio-check">
+              <span>Live Metrics Chips</span>
+              <input type="checkbox" id="opt-metrics" />
+            </label>
+            <label class="studio-check">
+              <span>Flow Legend Bar</span>
+              <input type="checkbox" id="opt-legend" />
+            </label>
+            <label class="studio-check">
+              <span>Plain-English Summary</span>
+              <input type="checkbox" id="opt-plain" />
+            </label>
+            <label class="studio-check">
+              <span>Context Link ("Builds on...")</span>
+              <input type="checkbox" id="opt-builds" />
+            </label>
+            <label class="studio-check">
+              <span>Progress Bar</span>
+              <input type="checkbox" id="opt-progress" />
+            </label>
+            <label class="studio-check">
+              <span>3-2-1 Countdown on Record Play</span>
+              <input type="checkbox" id="opt-countdown" />
+            </label>
+          </div>
+  
+          <div>
+            <label class="studio-sec__label" for="opt-watermark">Watermark / Handle Badge</label>
+            <input class="studio-input" id="opt-watermark" type="text" maxlength="32" placeholder="@yourhandle (optional)" />
           </div>
         </div>
       </div>
-
-      <button class="pb-btn is-on" id="notes-btn" type="button" aria-expanded="true" aria-controls="notes-drawer" title="Show or hide explanation panel (N)">Explanation</button>
-      <button class="pb-btn" id="record-btn" type="button" aria-pressed="false" title="Distraction-free recording view (F)">Record View</button>
-      <button class="theme-btn" id="theme" type="button" title="Switch theme" aria-label="Switch theme">${initialTheme === 'dark' ? '☀️' : '🌙'}</button>
     </header>
 
     <div class="body">
@@ -385,8 +393,10 @@ let studio = loadStudio();
 let studioPopoverOpen = false;
 let studioTab = 'format';
 const sidebarOverlay = window.matchMedia('(max-width: 980px)');
+const mobileHeaderOverlay = window.matchMedia('(max-width: 640px)');
 let sidebarCollapsed = sidebarOverlay.matches;
 let notesOpen = !sidebarOverlay.matches;
+let mobileMenuOpen = false;
 let recordMode = false;
 let hudIdleTimer = 0;
 let countdownTimer = 0;
@@ -424,9 +434,7 @@ function layoutStageViewport() {
 
   const aspect = stageAspect();
   const fullLabel = ASPECT_LABELS[aspect];
-  Z('#studio-btn').textContent = window.innerWidth <= 540
-    ? (aspect === 'auto' ? 'Auto' : aspect)
-    : fullLabel;
+  Z('#studio-btn').textContent = fullLabel;
 
   const ratio = ASPECT_RATIOS[aspect];
   if (!ratio) {
@@ -587,25 +595,33 @@ function syncSidebarState() {
 }
 
 function syncPlayButtons(playing, completed = false) {
-  const label = playing ? '⏸ Pause' : completed ? '↻ Replay' : '▶ Play';
-  Z('#play-toggle').textContent = label;
-  Z('#play-toggle').classList.toggle('is-playing', playing);
-  Z('#hud-play').textContent = label;
+  const icon = playing ? '⏸' : completed ? '↻' : '▶';
+  const label = playing ? 'Pause' : completed ? 'Replay' : 'Play';
+  const playBtn = Z('#play-toggle');
+  Z('#play-icon').textContent = icon;
+  Z('#play-label').textContent = label;
+  playBtn.setAttribute('aria-label', label);
+  playBtn.classList.toggle('is-playing', playing);
+  Z('#hud-play').textContent = `${icon} ${label}`;
 }
 
 function syncPlaybackToggles() {
   const autoNext = autoNextEnabled();
   const autoBtn = Z('#autonext-toggle');
-  autoBtn.textContent = `Auto-Next: ${autoNext ? 'ON' : 'OFF'}`;
+  autoBtn.querySelector('.pb-label').textContent = `Auto-Next: ${autoNext ? 'ON' : 'OFF'}`;
+  autoBtn.setAttribute('aria-label', `Auto-Next: ${autoNext ? 'On' : 'Off'}`);
   autoBtn.classList.toggle('is-on', autoNext);
   autoBtn.setAttribute('aria-pressed', String(autoNext));
 
   const loopBtn = Z('#loop-toggle');
-  loopBtn.textContent = `Loop: ${loop ? 'ON' : 'OFF'}`;
+  loopBtn.querySelector('.pb-label').textContent = `Loop: ${loop ? 'ON' : 'OFF'}`;
+  loopBtn.setAttribute('aria-label', `Loop: ${loop ? 'On' : 'Off'}`);
   loopBtn.classList.toggle('is-on', loop);
   loopBtn.setAttribute('aria-pressed', String(loop));
 
-  Z('#speed-btn').textContent = `${currentSpeed()}x`;
+  const speedBtn = Z('#speed-btn');
+  speedBtn.textContent = `${currentSpeed()}x`;
+  speedBtn.setAttribute('aria-label', `Playback speed: ${currentSpeed()}x`);
 }
 
 function updateTimerDisplay(stepElapsedMs = 0) {
@@ -1099,18 +1115,64 @@ Z('#sidebar-toggle').addEventListener('click', () => {
 function setStudioPopoverOpen(open) {
   studioPopoverOpen = open;
   Z('#studio-popover').classList.toggle('is-open', open);
+  Z('#studio-scrim').hidden = !open;
   Z('#studio-btn').setAttribute('aria-expanded', String(open));
+  if (mobileHeaderOverlay.matches) {
+    requestAnimationFrame(() => {
+      if (open) Z('#studio-popover .studio-tab')?.focus({ preventScroll: true });
+      else Z('#mobile-more')?.focus({ preventScroll: true });
+    });
+  }
 }
+
+function setMobileMenuOpen(open, { restoreFocus = false } = {}) {
+  mobileMenuOpen = Boolean(open && mobileHeaderOverlay.matches);
+  const actions = Z('#topbar-actions');
+  const moreBtn = Z('#mobile-more');
+  actions.classList.toggle('is-mobile-open', mobileMenuOpen);
+  moreBtn.setAttribute('aria-expanded', String(mobileMenuOpen));
+  moreBtn.classList.toggle('is-open', mobileMenuOpen);
+  setStudioPopoverOpen(false);
+  if (mobileMenuOpen) {
+    requestAnimationFrame(() => actions.querySelector('button')?.focus({ preventScroll: true }));
+  } else if (restoreFocus) {
+    moreBtn.focus();
+  }
+}
+
+Z('#mobile-more').addEventListener('click', (e) => {
+  e.stopPropagation();
+  setMobileMenuOpen(!mobileMenuOpen);
+});
+
+Z('#topbar-actions').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn || btn.id === 'studio-btn' || e.target.closest('.studio-popover')) return;
+  setMobileMenuOpen(false);
+});
+
+document.addEventListener('click', (e) => {
+  if (!mobileMenuOpen) return;
+  const end = Z('#topbar-end');
+  if (end && !end.contains(e.target)) setMobileMenuOpen(false);
+});
+
+mobileHeaderOverlay.addEventListener('change', () => {
+  setMobileMenuOpen(false);
+});
 
 Z('#studio-btn').addEventListener('click', (e) => {
   e.stopPropagation();
-  setStudioPopoverOpen(!studioPopoverOpen);
+  const open = !studioPopoverOpen;
+  setMobileMenuOpen(false);
+  setStudioPopoverOpen(open);
 });
 
 document.addEventListener('click', (e) => {
   if (!studioPopoverOpen) return;
   const wrap = Z('#studio-wrap');
-  if (wrap && !wrap.contains(e.target)) {
+  const popover = Z('#studio-popover');
+  if (wrap && popover && !wrap.contains(e.target) && !popover.contains(e.target)) {
     setStudioPopoverOpen(false);
   }
 });
@@ -1330,6 +1392,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     if (recordMode) setRecordMode(false);
     else if (studioPopoverOpen) setStudioPopoverOpen(false);
+    else if (mobileMenuOpen) setMobileMenuOpen(false, { restoreFocus: true });
     else if (notesOpen) setNotesOpen(false);
   } else if (e.key === ' ') {
     e.preventDefault();

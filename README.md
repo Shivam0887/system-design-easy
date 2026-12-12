@@ -20,15 +20,15 @@ npm run preview   # serve the production build
 
 The topbar **Record** button opens a browser-only recorder. Nothing is uploaded and no backend is involved.
 
-- **Lesson Stage** records only the animated stage frame. Choose **This Tab** in the browser picker; the stage is cropped live with Chromium's `CropTarget` (Chrome / Edge).
-- **Custom Area** records any screen, window, or tab, then lets you drag/resize a crop frame with free, 16:9, 4:3, 9:16, 4:5, 1:1, or lesson-matched aspect ratios.
-- **Full Display** records the selected surface as-is.
+- **Diagram only** records just the animated stage frame. Choose **This Tab** in the browser picker; the stage is cropped live with Chromium's `CropTarget` (Chrome / Edge). If you share a screen or window instead, the recorder automatically switches to **Select area**; recording stays disabled until you draw a frame, so the full display is never recorded by accident.
+- **Select area** is the Snipping Tool-style mode: share any screen, window, or tab, then drag a frame over the diagram. Only the framed area is recorded. Drag on empty preview space to draw a new frame, use the handles to resize, and choose free, 16:9, 4:3, 9:16, 4:5, 1:1, or lesson-matched aspect ratios. **Fit to diagram** snaps the frame to this tab's lesson stage. Keep the page still while recording a manual area, because the frame is fixed to the shared surface.
+- **Whole screen** records the selected screen, window, or tab as-is.
 - Video: 24 / 30 / 60 fps, compact / balanced / high quality presets, optional max output height, MP4 (H.264/AAC) with WebM (VP9/Opus) fallback, even output dimensions.
 - Audio: tab/system audio from `getDisplayMedia`, an optional microphone with device picker, gain, voice cleanup, mute, and live level meters. Microphone and system audio are mixed through Web Audio.
 - Controls: 3-2-1 countdown, pause/resume, manual stop, live timer/size HUD, auto or manual download.
 - Playback is entirely manual. The recorder never starts or stops lesson playback or advances steps.
 
-Browser support: `localhost` or HTTPS is required. Chrome / Edge are recommended for stage cropping and tab/system audio. On Windows, choose **Entire Screen** and enable **Share system audio** for desktop sound; sharing a tab captures tab audio where the browser supports it. macOS browsers usually expose tab audio only, so use a microphone or a virtual audio device for system sound. Firefox and Safari fall back to Custom Area / Full Display and may use WebM. In Custom Area and Full Display modes, the floating recording HUD is part of the captured pixels; Lesson Stage excludes it.
+Browser support: browsers do not expose rectangle selection before a screen share starts, so area selection always happens on the live preview after the picker. `localhost` or HTTPS is required. Chrome / Edge are recommended for automatic diagram cropping and tab/system audio. On Windows, choose **Entire Screen** and enable **Share system audio** for desktop sound; sharing a tab captures tab audio where the browser supports it. macOS browsers usually expose tab audio only, so use a microphone or a virtual audio device for system sound. Firefox and Safari use Select area / Whole screen and may use WebM. In Select area and Whole screen modes, the floating recording HUD is part of the captured pixels if it overlaps the frame; Diagram only excludes it.
 
 ## Architecture
 
@@ -41,7 +41,7 @@ Browser support: `localhost` or HTTPS is required. Chrome / Edge are recommended
 - `src/main.js` - app shell, collapsible sidebar, creator visual studio controls, lecture notes drawer, clean recording mode, and sequential playback.
 - `src/recorder/recorder.js` - `getDisplayMedia` + `MediaRecorder` engine, format/capability detection, bitrate presets, pause/resume, and teardown.
 - `src/recorder/audio.js` - system/tab + microphone capture, Web Audio mixing, gain/mute, and level metering.
-- `src/recorder/regions.js` - normalized crop geometry and the `requestVideoFrameCallback` canvas cropper for Custom Area.
+- `src/recorder/regions.js` - normalized crop geometry and the `requestVideoFrameCallback` canvas cropper for Select area.
 - `src/recorder/recorder-ui.js` - recorder launcher, setup dialog, crop editor, recording HUD, countdown, and result/download view.
 - `src/recorder/recorder.css` - recorder-specific styles using the existing warm paper/ink tokens.
 - `src/styles.css` - warm paper/ink theme, 1px hairline SVG styling, Light/Dark palette tokens, responsive and recording-ready layouts.

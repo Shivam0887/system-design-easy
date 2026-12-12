@@ -32,6 +32,12 @@ const DEFAULTS = {
 };
 
 const MODES = new Set(['stage', 'custom', 'full']);
+const MODE_LABELS = { stage: 'Diagram only', custom: 'Select area', full: 'Whole screen' };
+const MODE_TITLES = {
+  stage: 'Records only the lesson diagram. In the browser picker, choose This Tab.',
+  custom: 'Share any screen, window, or tab, then draw a frame over the diagram.',
+  full: 'Records the whole screen, window, or tab you share.',
+};
 const FPS_VALUES = new Set([24, 30, 60]);
 const QUALITY_VALUES = new Set(['compact', 'balanced', 'high']);
 const FORMAT_VALUES = new Set(['auto', 'mp4', 'webm']);
@@ -129,6 +135,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     previewW: 0,
     previewH: 0,
     cropRegion: null,
+    needsSelection: false,
     micOn: false,
     micDevices: [],
     meterTimer: 0,
@@ -172,9 +179,9 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
             <span class="recorder-muted" id="recorder-source-state">No source selected</span>
           </div>
           <div class="recorder-pills recorder-pills--3" id="recorder-mode-pills">
-            <button class="recorder-chip" type="button" data-rec-mode="stage">Lesson Stage</button>
-            <button class="recorder-chip" type="button" data-rec-mode="custom">Custom Area</button>
-            <button class="recorder-chip" type="button" data-rec-mode="full">Full Display</button>
+            <button class="recorder-chip" type="button" data-rec-mode="stage">Diagram only</button>
+            <button class="recorder-chip" type="button" data-rec-mode="custom">Select area</button>
+            <button class="recorder-chip" type="button" data-rec-mode="full">Whole screen</button>
           </div>
           <p class="recorder-hint" id="recorder-mode-hint"></p>
           <div class="recorder-source-row">
@@ -205,6 +212,14 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
           </div>
 
           <div class="recorder-crop-controls" id="recorder-crop-controls" hidden>
+            <div class="recorder-crop-head">
+              <span class="recorder-label">Select area</span>
+              <span class="recorder-crop-actions">
+                <button class="recorder-btn recorder-btn--mini" id="recorder-crop-fit" type="button" title="Snap the frame to this tab's lesson stage. Use this when you shared this tab.">Fit to diagram</button>
+                <button class="recorder-btn recorder-btn--mini" id="recorder-crop-reset" type="button">Reset</button>
+              </span>
+            </div>
+            <p class="recorder-hint">Drag the frame over the diagram, or drag anywhere on the preview to draw a new one. Everything outside the frame is cropped out.</p>
             <span class="recorder-label">Crop aspect</span>
             <div class="recorder-pills recorder-pills--3" id="recorder-crop-aspects">
               <button class="recorder-chip" type="button" data-rec-aspect="free">Free</button>
@@ -244,7 +259,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
             </div>
             <p class="recorder-hint" id="recorder-format-note"></p>
 
-            <label class="recorder-select-label" for="recorder-resolution">Max output height (Custom Area)</label>
+            <label class="recorder-select-label" for="recorder-resolution">Max output height (Select area)</label>
             <select class="recorder-select" id="recorder-resolution">
               <option value="source">Source resolution</option>
               <option value="2160">2160p (4K)</option>
@@ -306,9 +321,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         <details class="recorder-help">
           <summary>Capture tips &amp; browser support</summary>
           <ul>
-            <li><b>Lesson Stage</b> records only the animated frame. Choose <b>This Tab</b> in the browser picker. Chrome/Edge only.</li>
-            <li><b>Custom Area</b> works with any screen, window, or tab; drag the crop frame after choosing a source. Keep this tab active while recording a Custom Area for smooth frame rates.</li>
-            <li>In <b>Custom Area</b> and <b>Full Display</b>, the floating recording controls are part of the captured pixels. <b>Lesson Stage</b> crops them out.</li>
+            <li><b>Diagram only</b> records just the animated lesson frame. In the browser picker choose <b>This Tab</b>. Chrome/Edge only. Sharing a screen or window switches to <b>Select area</b> and keeps Start disabled until you draw a frame.</li>
+            <li><b>Select area</b> works with any screen, window, or tab. After sharing, drag a frame over the diagram — only that area is recorded. You can also drag on empty preview space to draw a new frame.</li>
+            <li><b>Fit to diagram</b> snaps the frame to this tab's lesson stage when you shared this tab. Keep the page still while recording a manual area; a scroll would move the diagram out of frame.</li>
+            <li>In <b>Select area</b> and <b>Whole screen</b>, the floating recording controls are part of the captured pixels if they overlap the frame. <b>Diagram only</b> crops them out.</li>
             <li><b>System audio</b> is supported by Chrome/Edge when you share an Entire Screen and enable <b>Share system audio</b> in the picker. Tab audio works when sharing a tab.</li>
             <li>macOS browsers usually cannot capture desktop system audio directly. Use a mic, tab audio, or a virtual audio device.</li>
             <li>Screen capture needs <b>localhost or HTTPS</b>. Recordings stay on this device.</li>
@@ -417,6 +433,24 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     }, 4200);
   }
 
+  function showSourceWarning(message, tone = 'error') {
+    const el = $('recorder-source-warning');
+    if (!message) {
+      hideSourceWarning();
+      return;
+    }
+    el.hidden = false;
+    el.dataset.tone = tone;
+    el.textContent = message;
+  }
+
+  function hideSourceWarning() {
+    const el = $('recorder-source-warning');
+    el.hidden = true;
+    el.textContent = '';
+    delete el.dataset.tone;
+  }
+
   function lessonAspect() {
     const ctx = getContext() || {};
     return CROP_ASPECTS[ctx.aspect] || null;
@@ -457,8 +491,8 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   function updateSupportUI() {
     $('recorder-support').textContent = support.cropTarget ? 'Chromium' : 'Desktop';
     $('recorder-support').title = support.cropTarget
-      ? 'CropTarget stage capture is available.'
-      : 'Stage cropping is unavailable; use Custom Area or Full Display.';
+      ? 'Automatic diagram cropping is available.'
+      : 'Automatic diagram cropping is unavailable; use Select area.';
     if (!support.secure) {
       setStatus('Screen capture requires localhost or HTTPS.', true);
     } else if (!support.display) {
@@ -475,14 +509,14 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       const mode = btn.dataset.recMode;
       btn.classList.toggle('is-active', mode === settings.mode);
       btn.disabled = !supportsMode(mode) || state.busy || engine.isRecording;
-      btn.title = mode === 'stage' && !support.cropTarget ? 'Lesson Stage needs Chrome or Edge; use Custom Area instead.' : '';
+      btn.title = !supportsMode(mode) ? 'Diagram only needs Chrome or Edge; use Select area instead.' : MODE_TITLES[mode] || '';
     });
     $('recorder-mode-hint').textContent =
       settings.mode === 'stage'
-        ? 'Records only the lesson frame. In the picker, choose This Tab so the stage can be cropped cleanly.'
+        ? 'Records just the lesson diagram. In the browser picker, choose This Tab. Sharing a screen or window will switch to Select area.'
         : settings.mode === 'custom'
-          ? 'Capture any screen, window, or tab, then drag the crop frame below to choose the recording area.'
-          : 'Records the complete screen, window, or tab you choose.';
+          ? 'Share any screen, window, or tab, then drag a frame over the diagram. Only the framed area is recorded.'
+          : 'Records the complete screen, window, or tab you share.';
 
     document.querySelectorAll('[data-rec-fps]').forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.recFps) === settings.fps);
@@ -575,7 +609,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       el.textContent = 'No source selected';
       return;
     }
-    const crop = engine.cropped ? ' · cropped' : '';
+    const crop = engine.cropped ? ' · auto-cropped' : settings.mode === 'custom' ? ' · select area' : '';
     el.textContent = `${state.previewW}×${state.previewH} · ${surfaceLabel(state.displaySurface)}${crop}`;
     $('recorder-pick').textContent = 'Change source';
   }
@@ -585,12 +619,18 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     cropEl.hidden = !active;
     $('recorder-crop-controls').hidden = !active;
     $('recorder-preview-tag').hidden = !state.sourceReady;
+    $('recorder-crop-fit').hidden = !active || state.displaySurface !== 'browser';
     if (state.sourceReady) {
-      $('recorder-preview-tag').textContent = engine.cropped ? 'Stage crop' : surfaceLabel(state.displaySurface);
+      $('recorder-preview-tag').textContent = engine.cropped
+        ? 'Diagram crop'
+        : active
+          ? 'Select area'
+          : surfaceLabel(state.displaySurface);
     }
   }
 
   function updateControls() {
+    const needsArea = settings.mode === 'custom' && state.needsSelection && !state.cropRegion;
     const ready =
       support.secure &&
       support.display &&
@@ -599,15 +639,19 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       state.sourceReady &&
       state.previewW > 0 &&
       !state.busy &&
-      !engine.isRecording;
+      !engine.isRecording &&
+      !needsArea;
     startBtn.disabled = !ready;
     startBtn.textContent = engine.isRecording ? 'Recording…' : 'Start Recording';
+    startBtn.title = needsArea ? 'Drag a frame over the diagram first.' : '';
     pickBtn.disabled = state.busy || engine.isRecording;
     $('recorder-close').disabled = state.busy || engine.isRecording;
     $('recorder-cancel').disabled = state.busy || engine.isRecording;
     $('recorder-crop-aspects').querySelectorAll('button').forEach((btn) => {
       btn.disabled = state.busy || settings.mode !== 'custom';
     });
+    $('recorder-crop-fit').disabled = state.busy || settings.mode !== 'custom';
+    $('recorder-crop-reset').disabled = state.busy || settings.mode !== 'custom';
     $('recorder-mode-pills').querySelectorAll('button').forEach((btn) => {
       btn.disabled = state.busy || engine.isRecording || !supportsMode(btn.dataset.recMode);
     });
@@ -631,7 +675,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   function updateCropReadout() {
     if (!state.cropRegion || !state.previewW) {
       $('recorder-crop-size').textContent = '';
-      $('recorder-output-size').textContent = 'Output: —';
+      $('recorder-output-size').textContent = settings.mode === 'custom' ? 'Drag to select an area' : 'Output: —';
       return;
     }
     const out = computeCropOutput(state.cropRegion, state.previewW, state.previewH, resolutionHeight());
@@ -640,7 +684,12 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   }
 
   function renderCrop() {
-    if (!state.cropRegion) return;
+    if (!state.cropRegion) {
+      cropBox.hidden = true;
+      updateCropReadout();
+      return;
+    }
+    cropBox.hidden = false;
     const region = state.cropRegion;
     cropBox.style.left = `${region.x * 100}%`;
     cropBox.style.top = `${region.y * 100}%`;
@@ -652,12 +701,67 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   function initCropRegion() {
     if (!state.previewW || !state.previewH) return;
     if (state.cropRegion) return;
+    // After a failed diagram crop the user must draw the area explicitly.
+    // Never fall back to a default box that still records most of the screen.
+    if (state.needsSelection) return;
     const aspect = currentCropAspect();
     const base = { x: 0.12, y: 0.12, w: 0.76, h: 0.76 };
     state.cropRegion = aspect
       ? fitRegionToAspect(base, aspect, state.previewW, state.previewH)
       : clampRegion(base);
     renderCrop();
+  }
+
+  function resetCropRegion() {
+    if (!state.previewW || !state.previewH) return;
+    state.cropRegion = null;
+    if (state.needsSelection) {
+      renderCrop();
+      updateControls();
+      setStatus('Selection cleared. Drag a frame over the diagram.');
+      return;
+    }
+    initCropRegion();
+    setStatus('Selection reset. Drag a frame over the diagram.');
+  }
+
+  function stageRegion() {
+    const stage = document.getElementById('stage-viewport');
+    if (!stage) return null;
+    const rect = stage.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+    if (!rect.width || !rect.height || !viewportWidth || !viewportHeight) return null;
+    return clampRegion({
+      x: rect.left / viewportWidth,
+      y: rect.top / viewportHeight,
+      w: rect.width / viewportWidth,
+      h: rect.height / viewportHeight,
+    });
+  }
+
+  function fitCropToStage() {
+    if (state.busy || !state.sourceReady) return;
+    if (state.displaySurface !== 'browser') {
+      setStatus('Fit to diagram only works when you share this tab.', true);
+      return;
+    }
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+    const previewAspect = state.previewW / state.previewH;
+    if (Math.abs(viewportWidth / viewportHeight - previewAspect) > 0.04) {
+      setStatus('This share does not match this tab. Drag the frame over the diagram manually.', true);
+      return;
+    }
+    const region = stageRegion();
+    if (!region) {
+      setStatus('The lesson diagram is not visible. Drag the frame manually.', true);
+      return;
+    }
+    state.cropRegion = region;
+    renderCrop();
+    applySettingsUI();
+    setStatus('Frame snapped to the diagram. Adjust it if needed.');
   }
 
   function refreshPreviewMeta() {
@@ -696,10 +800,14 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     state.previewW = 0;
     state.previewH = 0;
     state.cropRegion = null;
+    state.needsSelection = false;
+    state.drag = null;
     cropEl.hidden = true;
     $('recorder-crop-controls').hidden = true;
+    $('recorder-crop-fit').hidden = true;
     $('recorder-crop-size').textContent = '';
     $('recorder-output-size').textContent = 'Output: —';
+    hideSourceWarning();
     updateSourceReadout();
   }
 
@@ -710,8 +818,25 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     state.displaySurface = '';
     state.hasSystemAudio = false;
     state.cropRegion = null;
-    $('recorder-source-warning').hidden = true;
+    hideSourceWarning();
     clearPreview();
+  }
+
+  function stageFallbackMessage(info) {
+    if (info.cropIssue === 'not-tab') {
+      return 'You shared a screen or window, so Diagram only can’t isolate the lesson. Drag a frame over the diagram — only that area will be recorded.';
+    }
+    return 'Automatic diagram cropping wasn’t available for this share. Drag a frame over the diagram — only that area will be recorded.';
+  }
+
+  function shareMatchesPage(info) {
+    if (info.displaySurface !== 'browser') return false;
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+    const width = Number(info.width) || state.previewW;
+    const height = Number(info.height) || state.previewH;
+    if (!viewportWidth || !viewportHeight || !width || !height) return false;
+    return Math.abs(viewportWidth / viewportHeight - width / height) <= 0.04;
   }
 
   async function chooseSource() {
@@ -727,13 +852,13 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     }
     state.busy = true;
     state.cropRegion = null;
-    $('recorder-source-warning').hidden = true;
     clearPreview();
     updateControls();
     setStatus('Waiting for the browser source picker…');
     try {
+      const requestedMode = settings.mode;
       const info = await engine.acquire({
-        mode: settings.mode,
+        mode: requestedMode,
         includeSystemAudio: settings.systemAudio,
         fps: settings.fps,
         stageElement: document.getElementById('stage-viewport'),
@@ -743,17 +868,44 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         return;
       }
       state.sourceReady = true;
-      state.acquiredMode = settings.mode;
       state.displaySurface = info.displaySurface;
       state.hasSystemAudio = info.hasSystemAudio;
       state.cropRegion = null;
-      attachPreview(info.stream);
-      if (info.warning) {
-        const warning = $('recorder-source-warning');
-        warning.hidden = false;
-        warning.textContent = info.warning;
+
+      // If the auto diagram crop could not run (usually because a screen or
+      // window was shared), switch to area selection instead of silently
+      // recording the whole surface. A tab share that matches this page's
+      // aspect can be fitted to the diagram automatically.
+      const stageFallback = requestedMode === 'stage' && !info.cropped;
+      if (stageFallback) {
+        settings.mode = 'custom';
+        saveSettings(settings);
+        state.cropRegion = shareMatchesPage(info) ? stageRegion() : null;
+        state.needsSelection = true;
+      } else {
+        state.needsSelection = false;
       }
-      setStatus(info.warning ? 'Source ready with a fallback.' : 'Source ready.');
+      state.acquiredMode = settings.mode;
+
+      attachPreview(info.stream);
+
+      if (stageFallback) {
+        if (state.cropRegion) {
+          showSourceWarning(
+            'Automatic diagram cropping wasn’t available, so the frame was fitted to this tab’s diagram. Adjust it if needed.',
+            'info',
+          );
+          setStatus('Source ready — adjust the frame or start recording.');
+        } else {
+          showSourceWarning(stageFallbackMessage(info), 'info');
+          setStatus('Source ready — drag a frame over the diagram.');
+        }
+      } else if (info.warning) {
+        showSourceWarning(info.warning);
+        setStatus('Source ready with a fallback.');
+      } else {
+        setStatus('Source ready.');
+      }
     } catch (error) {
       if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
         setStatus('Source selection canceled.');
@@ -897,28 +1049,97 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     return clampRegion({ x: left, y: top, w: width, h: height });
   }
 
+  function pointerToPoint(event, rect) {
+    return {
+      x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
+      y: clamp((event.clientY - rect.top) / rect.height, 0, 1),
+    };
+  }
+
+  function regionFromDrag(origin, point) {
+    const aspect = currentCropAspect();
+    const directionX = point.x < origin.x ? -1 : 1;
+    const directionY = point.y < origin.y ? -1 : 1;
+    let width = Math.abs(point.x - origin.x);
+    let height = Math.abs(point.y - origin.y);
+
+    if (aspect) {
+      const pixelAspect = state.previewW / state.previewH;
+      const targetAspect = aspect / pixelAspect;
+      const maxWidth = directionX < 0 ? origin.x : 1 - origin.x;
+      const maxHeight = directionY < 0 ? origin.y : 1 - origin.y;
+      // Follow the larger cursor delta so the frame visibly tracks the drag.
+      if (width / Math.max(height, 0.0001) >= targetAspect) {
+        height = width / targetAspect;
+      } else {
+        width = height * targetAspect;
+      }
+      if (width > maxWidth) {
+        width = maxWidth;
+        height = width / targetAspect;
+      }
+      if (height > maxHeight) {
+        height = maxHeight;
+        width = height * targetAspect;
+      }
+      if (width < MIN_REGION) {
+        width = MIN_REGION;
+        height = width / targetAspect;
+      }
+      if (height < MIN_REGION) {
+        height = MIN_REGION;
+        width = height * targetAspect;
+      }
+    }
+
+    return clampRegion({
+      x: directionX < 0 ? origin.x - width : origin.x,
+      y: directionY < 0 ? origin.y - height : origin.y,
+      w: width,
+      h: height,
+    });
+  }
+
   function onCropPointerDown(event) {
-    if (state.busy || !state.cropRegion) return;
+    if (state.busy) return;
     if (event.button !== undefined && event.button !== 0) return;
-    const handle = event.target.closest('[data-crop-handle]')?.dataset.cropHandle || '';
     const rect = preview.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    state.drag = {
-      handle,
-      startX: event.clientX,
-      startY: event.clientY,
-      region: { ...state.cropRegion },
-      rect,
-    };
-    cropBox.setPointerCapture?.(event.pointerId);
+    const onBox = Boolean(state.cropRegion && event.target.closest?.('#recorder-crop-box'));
+    const handle = onBox ? event.target.closest('[data-crop-handle]')?.dataset.cropHandle || '' : '';
+    state.drag = onBox
+      ? {
+          type: 'edit',
+          handle,
+          startX: event.clientX,
+          startY: event.clientY,
+          region: { ...state.cropRegion },
+          rect,
+        }
+      : {
+          type: 'draw',
+          origin: pointerToPoint(event, rect),
+          startX: event.clientX,
+          startY: event.clientY,
+          previous: state.cropRegion ? { ...state.cropRegion } : null,
+          rect,
+        };
+    cropEl.setPointerCapture?.(event.pointerId);
     event.preventDefault();
     window.addEventListener('pointermove', onCropPointerMove);
     window.addEventListener('pointerup', onCropPointerUp, { once: true });
+    window.addEventListener('pointercancel', onCropPointerUp, { once: true });
   }
 
   function onCropPointerMove(event) {
     const drag = state.drag;
     if (!drag) return;
+    if (drag.type === 'draw') {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+      state.cropRegion = regionFromDrag(drag.origin, pointerToPoint(event, drag.rect));
+      renderCrop();
+      return;
+    }
     const dx = (event.clientX - drag.startX) / drag.rect.width;
     const dy = (event.clientY - drag.startY) / drag.rect.height;
     if (drag.handle) {
@@ -934,9 +1155,22 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     renderCrop();
   }
 
-  function onCropPointerUp() {
+  function onCropPointerUp(event) {
+    const drag = state.drag;
+    if (drag?.type === 'draw') {
+      const moved = Math.hypot((event?.clientX ?? drag.startX) - drag.startX, (event?.clientY ?? drag.startY) - drag.startY);
+      if (moved < 5) {
+        state.cropRegion = drag.previous;
+        renderCrop();
+      } else {
+        setStatus('Area selected. Adjust the frame or start recording.');
+      }
+    }
     state.drag = null;
     window.removeEventListener('pointermove', onCropPointerMove);
+    window.removeEventListener('pointerup', onCropPointerUp);
+    window.removeEventListener('pointercancel', onCropPointerUp);
+    updateControls();
   }
 
   function showCountdown(seconds = 3) {
@@ -1176,6 +1410,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       return;
     }
     if (settings.mode === 'custom' && !state.cropRegion) {
+      if (state.needsSelection) {
+        setStatus('Drag a frame over the diagram before recording.', true);
+        return;
+      }
       initCropRegion();
       if (!state.cropRegion) {
         setStatus('Set a crop area before recording.', true);
@@ -1321,7 +1559,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     settings.mode = mode;
     saveSettings(settings);
     resetAcquiredSource();
-    setStatus(`${mode === 'stage' ? 'Lesson Stage' : mode === 'custom' ? 'Custom Area' : 'Full Display'} selected. Choose a source.`);
+    setStatus(`${MODE_LABELS[mode]} selected. Choose a source.`);
     applySettingsUI();
   });
 
@@ -1372,7 +1610,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     applySettingsUI();
   });
 
-  cropBox.addEventListener('pointerdown', onCropPointerDown);
+  $('recorder-crop-fit').addEventListener('click', fitCropToStage);
+  $('recorder-crop-reset').addEventListener('click', resetCropRegion);
+
+  cropEl.addEventListener('pointerdown', onCropPointerDown);
   cropBox.addEventListener('keydown', (event) => {
     if (!state.cropRegion || !event.key.startsWith('Arrow')) return;
     const step = event.shiftKey ? 0.05 : 0.01;

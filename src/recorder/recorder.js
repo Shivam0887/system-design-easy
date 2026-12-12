@@ -113,6 +113,7 @@ export class ScreenRecorder {
     this.state = 'idle';
     this.mode = 'full';
     this.warning = '';
+    this.cropIssue = '';
     this.displayStream = null;
     this.videoTrack = null;
     this.displaySurface = null;
@@ -182,6 +183,7 @@ export class ScreenRecorder {
 
     this.releaseDisplay();
     this.warning = '';
+    this.cropIssue = '';
     this.lastResult = null;
     this.endReason = '';
     this.setState('acquiring');
@@ -229,18 +231,22 @@ export class ScreenRecorder {
 
       if (mode === 'stage') {
         if (typeof window.CropTarget !== 'function') {
-          this.warning = 'Stage cropping needs Chrome or Edge. The full display will be recorded instead.';
+          this.cropIssue = 'unsupported';
+          this.warning = 'Automatic diagram cropping needs Chrome or Edge.';
         } else if (this.displaySurface !== 'browser') {
-          this.warning = 'Stage cropping needs this tab. You shared a screen or window, so the full display will be recorded.';
+          this.cropIssue = 'not-tab';
+          this.warning = 'Automatic diagram cropping needs a tab share.';
         } else if (!stageElement) {
-          this.warning = 'The lesson stage is not available. The full display will be recorded instead.';
+          this.cropIssue = 'no-stage';
+          this.warning = 'The lesson stage is not available.';
         } else {
           try {
             const target = await window.CropTarget.fromElement(stageElement);
             await videoTrack.cropTo(target);
             this.cropped = true;
           } catch {
-            this.warning = 'The lesson stage could not be cropped. The full display will be recorded instead.';
+            this.cropIssue = 'crop-failed';
+            this.warning = 'The lesson stage could not be cropped automatically.';
           }
         }
       }
@@ -256,6 +262,7 @@ export class ScreenRecorder {
         width: Number(settings.width) || 0,
         height: Number(settings.height) || 0,
         warning: this.warning,
+        cropIssue: this.cropIssue,
       };
     } catch (error) {
       stream?.getTracks().forEach((track) => track.stop());
@@ -593,6 +600,7 @@ export class ScreenRecorder {
     }
     this.cropped = false;
     this.displaySurface = null;
+    this.cropIssue = '';
   }
 
   releaseAll() {

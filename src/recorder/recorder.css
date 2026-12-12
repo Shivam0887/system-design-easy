@@ -224,6 +224,15 @@
   line-height: 1.4;
   color: var(--destructive);
 }
+.recorder-warning[data-tone="info"] {
+  flex-basis: 100%;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, #e9a23b 45%, var(--line-soft));
+  border-left: 3px solid #e9a23b;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, #e9a23b 9%, var(--background));
+  color: var(--foreground);
+}
 
 .recorder-pills {
   display: grid;
@@ -345,7 +354,7 @@
 .recorder-preview__tag {
   position: absolute;
   top: 8px;
-  left: 8px;
+  right: 8px;
   z-index: 3;
   padding: 2px 7px;
   border-radius: 999px;
@@ -364,6 +373,9 @@
   inset: 0;
   z-index: 2;
   overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
 }
 .recorder-crop__box {
   position: absolute;
@@ -415,6 +427,26 @@
 }
 .recorder-crop-controls .recorder-muted {
   white-space: normal;
+}
+.recorder-crop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.recorder-crop-head .recorder-label {
+  margin-top: 0;
+}
+.recorder-crop-actions {
+  display: flex;
+  gap: 5px;
+}
+.recorder-btn--mini {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 10px;
 }
 
 .recorder-select {
@@ -775,9 +807,6 @@
 }
 
 @media (width <= 760px) {
-  #recorder-launch {
-    display: none;
-  }
   .recorder-overlay {
     padding: 0;
   }
