@@ -242,6 +242,9 @@
 .recorder-pills--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.recorder-pills--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .recorder-chip {
   height: 28px;
   padding: 0 7px;
@@ -327,6 +330,44 @@
   height: 100%;
   object-fit: contain;
   background: #0e0c0a;
+}
+.recorder-preview--reel {
+  aspect-ratio: 16 / 10;
+  background: #0e0c0a;
+}
+.recorder-reel-mount {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0e0c0a;
+}
+.recorder-reel-mount[hidden] {
+  display: none;
+}
+.recorder-reel-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  background: #0e0c0a;
+}
+.recorder-reel-canvas.is-stage-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.stage__viewport.is-reel-live > :not(.recorder-reel-canvas) {
+  visibility: hidden;
 }
 .recorder-preview[data-empty="true"] video {
   opacity: 0;
@@ -795,9 +836,11 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes recorder-count {
-  from { opacity: 0; transform: scale(1.28); }
-  35% { opacity: 1; transform: scale(1); }
-  to { opacity: 0.9; transform: scale(0.96); }
+  /* Keep the number fully opaque for the whole second. The reel renderer
+     keeps the main thread busy, and an opacity fade made the count appear to
+     skip numbers because the first frames often missed the animation. */
+  from { opacity: 1; transform: scale(1.18); }
+  to { opacity: 1; transform: scale(0.98); }
 }
 
 @media (width <= 860px) {
@@ -834,6 +877,12 @@
   }
   .recorder-result__video {
     max-height: 34vh;
+  }
+}
+
+@media (width <= 560px) {
+  .recorder-pills--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

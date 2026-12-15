@@ -13,6 +13,18 @@ const FORMAT_CANDIDATES = [
     label: 'MP4',
     extension: 'mp4',
     mimeTypes: [
+      // Prefer Main profile H.264. High profile is noticeably slower on
+      // software encoders and falls behind real-time 1080p canvas capture,
+      // which silently truncates the end of long recordings. Main keeps the
+      // full timeline while staying visually sharp for diagrams and text.
+      // Try the large levels first so 4K/1440p captures remain valid.
+      'video/mp4;codecs=avc1.4d0033,mp4a.40.2',
+      'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
+      'video/mp4;codecs=avc1.4d0028,mp4a.40.2',
+      'video/mp4;codecs=avc1.640033,mp4a.40.2',
+      'video/mp4;codecs=avc1.64002a,mp4a.40.2',
+      'video/mp4;codecs=avc1.640028,mp4a.40.2',
+      'video/mp4;codecs=avc1.4d4028,mp4a.40.2',
       'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
       'video/mp4;codecs=avc1,mp4a.40.2',
       'video/mp4;codecs=avc1.42E01E',
@@ -33,11 +45,45 @@ const FORMAT_CANDIDATES = [
   },
 ];
 
-const QUALITY_FACTORS = { compact: 0.07, balanced: 0.12, high: 0.2 };
+// Vector artwork and flat UI compress well, so these targets are already
+// visually lossless for lessons. Keeping the ceiling moderate also lets
+// software H.264 encoders hold real-time capture instead of falling behind.
+const QUALITY_FACTORS = { compact: 0.07, balanced: 0.12, high: 0.18 };
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 const canUseMediaRecorder = () => typeof window.MediaRecorder === 'function';
+
+// MediaRecorder.start() returns before the encoder is actually running. On a
+// 1080x1920 canvas Chrome can take ~2s to spin up H.264, and the media
+// timeline only begins at the `start` event. Resolving early made the UI say
+// REC while the first seconds were not being recorded (and the reported
+// duration overstate the file). Wait for the real start event, with a safety
+// timeout for browsers that never fire it.
+function waitForMediaStart(recorder, onStart, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let timer = 0;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) window.clearTimeout(timer);
+      recorder.removeEventListener('start', onEvent);
+      resolve();
+    };
+    const onEvent = () => {
+      if (settled) return;
+      onStart?.();
+      done();
+    };
+    recorder.addEventListener('start', onEvent);
+    timer = window.setTimeout(() => {
+      if (settled) return;
+      onStart?.();
+      done();
+    }, timeoutMs);
+  });
+}
 
 function isTypeSupported(mimeType) {
   try {
@@ -78,16 +124,17 @@ export function getRecorderSupport() {
     mic: typeof devices?.getUserMedia === 'function',
     mediaRecorder: canUseMediaRecorder(),
     cropTarget: typeof window.CropTarget === 'function',
+    canvasStream: typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function',
     fileSave: typeof window.showSaveFilePicker === 'function',
     formats: getFormatOptions(),
   };
 }
 
-export function suggestBitrate(width, height, fps, quality = 'balanced') {
+export function suggestBitrate(width, height, fps, quality = 'high') {
   const pixels = Math.max(1, Number(width) || 1920) * Math.max(1, Number(height) || 1080);
-  const factor = QUALITY_FACTORS[quality] ?? QUALITY_FACTORS.balanced;
+  const factor = QUALITY_FACTORS[quality] ?? QUALITY_FACTORS.high;
   const bits = pixels * Math.max(1, Number(fps) || 30) * factor;
-  return Math.round(clamp(bits, 1_500_000, 48_000_000) / 100_000) * 100_000;
+  return Math.round(clamp(bits, 3_000_000, 40_000_000) / 100_000) * 100_000;
 }
 
 const pad2 = (value) => String(value).padStart(2, '0');
@@ -218,6 +265,11 @@ export class ScreenRecorder {
       this.stageElement = stageElement;
       this.displaySurface = videoTrack.getSettings?.().displaySurface || 'unknown';
       this.cropped = false;
+      try {
+        videoTrack.contentHint = 'detail';
+      } catch {
+        // contentHint is advisory.
+      }
       videoTrack.addEventListener('ended', this.handleTrackEnded);
 
       try {
@@ -280,6 +332,36 @@ export class ScreenRecorder {
     this.setState('idle');
   }
 
+  // Attach a locally rendered video track (for example the high-resolution
+  // lesson canvas) instead of a screen-share track. The caller owns the
+  // renderer; ScreenRecorder only records the track it receives.
+  attachVideoTrack(track, { width = 0, height = 0 } = {}) {
+    if (this.isRecording) throw new Error('Stop the current recording before changing the source.');
+    if (!track || track.readyState !== 'live') throw new Error('The rendered video source is not ready.');
+    this.releaseDisplay();
+    this.mode = 'reel';
+    this.videoTrack = track;
+    this.displaySurface = 'canvas';
+    this.cropped = false;
+    this.warning = '';
+    this.cropIssue = '';
+    try {
+      track.contentHint = 'detail';
+    } catch {
+      // contentHint is advisory.
+    }
+    this.setState('ready');
+    return {
+      videoTrack: track,
+      displaySurface: 'canvas',
+      cropped: false,
+      hasSystemAudio: false,
+      width: Number(width) || 0,
+      height: Number(height) || 0,
+      warning: '',
+    };
+  }
+
   handleTrackEnded() {
     if (this.state === 'recording' || this.state === 'paused') {
       this.endReason = this.endReason || 'source-ended';
@@ -322,6 +404,7 @@ export class ScreenRecorder {
   }
 
   async setFps(fps) {
+    if (this.mode === 'reel') return;
     if (!this.videoTrack || this.videoTrack.readyState !== 'live') return;
     try {
       await this.videoTrack.applyConstraints({ frameRate: { ideal: fps, max: fps } });
@@ -411,7 +494,9 @@ export class ScreenRecorder {
     this.cropper = cropper;
     this.chunks = [];
     this.bytes = 0;
-    this.startedAt = performance.now();
+    // Set when MediaRecorder reports its real start, so the HUD timer and
+    // result duration match the media timeline instead of encoder warmup.
+    this.startedAt = 0;
     this.pausedAt = 0;
     this.pausedTotal = 0;
     this.endReason = '';
@@ -438,7 +523,16 @@ export class ScreenRecorder {
 
     try {
       cropper?.start();
+      const started = waitForMediaStart(recorder, () => {
+        this.startedAt = performance.now();
+        if (this.settings) this.settings.recordedAt = new Date();
+        this.emit();
+      });
       recorder.start(1000);
+      await started;
+      if (this.state !== 'ready' || !this.mediaRecorder) {
+        throw new Error('The capture source ended before the recording started.');
+      }
     } catch (error) {
       cropper?.stop();
       this.mediaRecorder = null;

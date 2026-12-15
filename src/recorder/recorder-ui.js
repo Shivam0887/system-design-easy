@@ -13,13 +13,14 @@ import {
   resolveFormat,
 } from './recorder.js';
 import { listAudioInputs } from './audio.js';
+import { ReelRenderer, reelOutputSize, OUTPUT_SIZES } from './reel-renderer.js';
 
 const SETTINGS_KEY = 'sde:recorder';
 const DEFAULTS = {
-  version: 1,
-  mode: 'stage',
+  version: 2,
+  mode: 'reel',
   fps: 30,
-  quality: 'balanced',
+  quality: 'high',
   format: 'auto',
   systemAudio: true,
   micDeviceId: '',
@@ -31,9 +32,10 @@ const DEFAULTS = {
   cropAspect: 'match',
 };
 
-const MODES = new Set(['stage', 'custom', 'full']);
-const MODE_LABELS = { stage: 'Diagram only', custom: 'Select area', full: 'Whole screen' };
+const MODES = new Set(['reel', 'stage', 'custom', 'full']);
+const MODE_LABELS = { reel: 'Lesson reel', stage: 'Diagram only', custom: 'Select area', full: 'Whole screen' };
 const MODE_TITLES = {
+  reel: 'Renders a composed 1080p lesson video with the title, artwork, and large captions. No screen sharing required.',
   stage: 'Records only the lesson diagram. In the browser picker, choose This Tab.',
   custom: 'Share any screen, window, or tab, then draw a frame over the diagram.',
   full: 'Records the whole screen, window, or tab you share.',
@@ -52,19 +54,22 @@ function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULTS };
     const saved = JSON.parse(raw);
+    const base = saved.version === DEFAULTS.version
+      ? saved
+      : { ...saved, mode: DEFAULTS.mode, quality: DEFAULTS.quality };
     const settings = { ...DEFAULTS };
-    if (MODES.has(saved.mode)) settings.mode = saved.mode;
-    if (FPS_VALUES.has(Number(saved.fps))) settings.fps = Number(saved.fps);
-    if (QUALITY_VALUES.has(saved.quality)) settings.quality = saved.quality;
-    if (FORMAT_VALUES.has(saved.format)) settings.format = saved.format;
-    if (typeof saved.systemAudio === 'boolean') settings.systemAudio = saved.systemAudio;
-    if (typeof saved.micDeviceId === 'string') settings.micDeviceId = saved.micDeviceId;
-    if (Number.isFinite(Number(saved.micGain))) settings.micGain = clamp(Number(saved.micGain), 0, 2);
-    if (typeof saved.voiceCleanup === 'boolean') settings.voiceCleanup = saved.voiceCleanup;
-    if (RESOLUTIONS.has(String(saved.resolution))) settings.resolution = String(saved.resolution);
-    if (typeof saved.countdown === 'boolean') settings.countdown = saved.countdown;
-    if (typeof saved.autoDownload === 'boolean') settings.autoDownload = saved.autoDownload;
-    if (ASPECT_VALUES.has(saved.cropAspect)) settings.cropAspect = saved.cropAspect;
+    if (MODES.has(base.mode)) settings.mode = base.mode;
+    if (FPS_VALUES.has(Number(base.fps))) settings.fps = Number(base.fps);
+    if (QUALITY_VALUES.has(base.quality)) settings.quality = base.quality;
+    if (FORMAT_VALUES.has(base.format)) settings.format = base.format;
+    if (typeof base.systemAudio === 'boolean') settings.systemAudio = base.systemAudio;
+    if (typeof base.micDeviceId === 'string') settings.micDeviceId = base.micDeviceId;
+    if (Number.isFinite(Number(base.micGain))) settings.micGain = clamp(Number(base.micGain), 0, 2);
+    if (typeof base.voiceCleanup === 'boolean') settings.voiceCleanup = base.voiceCleanup;
+    if (RESOLUTIONS.has(String(base.resolution))) settings.resolution = String(base.resolution);
+    if (typeof base.countdown === 'boolean') settings.countdown = base.countdown;
+    if (typeof base.autoDownload === 'boolean') settings.autoDownload = base.autoDownload;
+    if (ASPECT_VALUES.has(base.cropAspect)) settings.cropAspect = base.cropAspect;
     return settings;
   } catch {
     return { ...DEFAULTS };
@@ -111,7 +116,8 @@ function slug(value) {
 }
 
 function normalizeMode(mode, support) {
-  if (!MODES.has(mode)) return 'stage';
+  if (!MODES.has(mode)) return 'reel';
+  if (mode === 'reel' && !support.canvasStream) return support.cropTarget ? 'stage' : 'custom';
   if (mode === 'stage' && !support.cropTarget) return 'custom';
   return mode;
 }
@@ -146,6 +152,8 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     resultDownloaded: false,
     countdownActive: false,
     lastFocus: null,
+    reel: null,
+    reelActive: false,
   };
 
   const launcher = document.createElement('button');
@@ -178,7 +186,8 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
             <h3>Source</h3>
             <span class="recorder-muted" id="recorder-source-state">No source selected</span>
           </div>
-          <div class="recorder-pills recorder-pills--3" id="recorder-mode-pills">
+          <div class="recorder-pills recorder-pills--4" id="recorder-mode-pills">
+            <button class="recorder-chip" type="button" data-rec-mode="reel">Lesson reel</button>
             <button class="recorder-chip" type="button" data-rec-mode="stage">Diagram only</button>
             <button class="recorder-chip" type="button" data-rec-mode="custom">Select area</button>
             <button class="recorder-chip" type="button" data-rec-mode="full">Whole screen</button>
@@ -191,6 +200,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
           <div class="recorder-preview" id="recorder-preview" data-empty="true">
             <video id="recorder-video" muted playsinline></video>
+            <div class="recorder-reel-mount" id="recorder-reel-mount" hidden></div>
             <div class="recorder-preview__empty" id="recorder-preview-empty">
               <span class="recorder-preview__icon" aria-hidden="true">◎</span>
               <span>Choose a source to preview it here.</span>
@@ -321,11 +331,12 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         <details class="recorder-help">
           <summary>Capture tips &amp; browser support</summary>
           <ul>
+            <li><b>Lesson reel</b> renders the lesson at 1080×1920 with a large title, sharp vector artwork and captions added in the video itself. No screen-sharing picker. Best for Shorts and Reels.</li>
             <li><b>Diagram only</b> records just the animated lesson frame. In the browser picker choose <b>This Tab</b>. Chrome/Edge only. Sharing a screen or window switches to <b>Select area</b> and keeps Start disabled until you draw a frame.</li>
             <li><b>Select area</b> works with any screen, window, or tab. After sharing, drag a frame over the diagram — only that area is recorded. You can also drag on empty preview space to draw a new frame.</li>
             <li><b>Fit to diagram</b> snaps the frame to this tab's lesson stage when you shared this tab. Keep the page still while recording a manual area; a scroll would move the diagram out of frame.</li>
-            <li>In <b>Select area</b> and <b>Whole screen</b>, the floating recording controls are part of the captured pixels if they overlap the frame. <b>Diagram only</b> crops them out.</li>
-            <li><b>System audio</b> is supported by Chrome/Edge when you share an Entire Screen and enable <b>Share system audio</b> in the picker. Tab audio works when sharing a tab.</li>
+            <li>In <b>Select area</b> and <b>Whole screen</b>, the floating recording controls are part of the captured pixels if they overlap the frame. <b>Lesson reel</b> and <b>Diagram only</b> crop them out.</li>
+            <li><b>System audio</b> is supported by Chrome/Edge when you share an Entire Screen and enable <b>Share system audio</b> in the picker. Tab audio works when sharing a tab. Lesson reel records narration from the microphone only.</li>
             <li>macOS browsers usually cannot capture desktop system audio directly. Use a mic, tab audio, or a virtual audio device.</li>
             <li>Screen capture needs <b>localhost or HTTPS</b>. Recordings stay on this device.</li>
           </ul>
@@ -376,7 +387,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   const countdown = document.createElement('div');
   countdown.className = 'recorder-countdown';
-  countdown.id = 'recorder-countdown';
+  // Keep this distinct from the settings checkbox (#recorder-countdown);
+  // duplicate ids made getElementById return the checkbox and left the
+  // 3-2-1 overlay permanently hidden.
+  countdown.id = 'recorder-countdown-overlay';
   countdown.hidden = true;
   countdown.innerHTML = `
     <div class="recorder-countdown__num" id="recorder-countdown-num">3</div>
@@ -468,12 +482,140 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   }
 
   function outputInfo() {
+    if (settings.mode === 'reel' && state.reel) return { width: state.reel.width, height: state.reel.height };
     if (!state.previewW || !state.previewH) return { width: 0, height: 0 };
     if (settings.mode === 'custom' && state.cropRegion) {
       const out = computeCropOutput(state.cropRegion, state.previewW, state.previewH, resolutionHeight());
       return { width: out.width, height: out.height };
     }
     return { width: state.previewW, height: state.previewH };
+  }
+
+  function isReelMode() {
+    return settings.mode === 'reel';
+  }
+
+  function reelInfo() {
+    const ctx = getContext() || {};
+    // The reel output follows the lesson's authored aspect (9:16 for shorts),
+    // falling back to the stage viewport shape when no aspect is declared.
+    let aspect = ctx.aspect;
+    if (!aspect || aspect === 'auto' || !OUTPUT_SIZES[aspect]) {
+      const vp = document.getElementById('stage-viewport');
+      if (vp?.clientWidth && vp?.clientHeight) {
+        const ratio = vp.clientWidth / vp.clientHeight;
+        aspect = ratio < 0.75 ? '9:16' : ratio < 1.12 ? '1:1' : ratio < 1.5 ? '4:3' : '16:9';
+      } else {
+        aspect = '16:9';
+      }
+    }
+    const size = reelOutputSize(aspect);
+    return { width: size.width, height: size.height, aspect, category: ctx.category || '' };
+  }
+
+  function ensureReel() {
+    if (!support.canvasStream) return null;
+    const info = reelInfo();
+    if (!state.reel) {
+      state.reel = new ReelRenderer({
+        width: info.width,
+        height: info.height,
+        fps: Math.min(30, settings.fps),
+        category: info.category,
+      });
+    } else {
+      state.reel.setSize(info.width, info.height);
+      state.reel.setCategory(info.category);
+      if (!engine.isRecording) state.reel.fps = Math.min(30, settings.fps);
+    }
+    const mount = $('recorder-reel-mount');
+    if (mount && state.reel.canvas.parentElement !== mount) {
+      state.reel.canvas.classList.remove('is-stage-preview');
+      mount.append(state.reel.canvas);
+    }
+    if (mount) mount.hidden = false;
+    preview.classList.add('recorder-preview--reel');
+    return state.reel;
+  }
+
+  function activateReel() {
+    if (!support.canvasStream || !support.mediaRecorder) return false;
+    const reel = ensureReel();
+    if (!reel) return false;
+    const info = reelInfo();
+    state.reelActive = true;
+    state.sourceReady = true;
+    state.acquiredMode = 'reel';
+    state.displaySurface = 'canvas';
+    state.hasSystemAudio = false;
+    state.previewW = info.width;
+    state.previewH = info.height;
+    preview.dataset.empty = 'false';
+    preview.style.aspectRatio = '16 / 9';
+    $('recorder-preview-empty').hidden = true;
+    $('recorder-preview-tag').hidden = false;
+    $('recorder-preview-tag').textContent = `Lesson reel · ${info.width}×${info.height}`;
+    if (!engine.isRecording) {
+      if (!reel.running) reel.start({ capture: false });
+      else reel.setCapture(false);
+    }
+    updateSourceReadout();
+    return true;
+  }
+
+  function deactivateReel() {
+    const reel = state.reel;
+    if (reel) {
+      reel.stop();
+      reel.canvas.classList.remove('is-stage-preview');
+      document.getElementById('stage-viewport')?.classList.remove('is-reel-live');
+      const mount = $('recorder-reel-mount');
+      if (mount) mount.append(reel.canvas);
+    }
+    const mount = $('recorder-reel-mount');
+    if (mount) mount.hidden = true;
+    preview.classList.remove('recorder-preview--reel');
+    state.reelActive = false;
+    if (isReelMode()) {
+      state.sourceReady = false;
+      state.previewW = 0;
+      state.previewH = 0;
+    }
+  }
+
+  function moveReelToStage() {
+    const reel = state.reel;
+    const stage = document.getElementById('stage-viewport');
+    if (!reel || !stage) return;
+    reel.canvas.classList.add('is-stage-preview');
+    stage.classList.add('is-reel-live');
+    stage.append(reel.canvas);
+  }
+
+  function returnReelToPreview({ resume = true } = {}) {
+    const reel = state.reel;
+    if (!reel) return;
+    reel.canvas.classList.remove('is-stage-preview');
+    document.getElementById('stage-viewport')?.classList.remove('is-reel-live');
+    const mount = $('recorder-reel-mount');
+    if (mount) mount.append(reel.canvas);
+    if (resume && state.open && !state.result && isReelMode()) {
+      state.reelActive = true;
+      if (!reel.running) reel.start({ capture: false });
+      else reel.setCapture(false);
+    } else {
+      reel.stop();
+      state.reelActive = false;
+    }
+  }
+
+  function syncReelState() {
+    if (!state.open || state.result || state.busy || engine.isRecording) return;
+    if (isReelMode()) {
+      if (!state.reelActive) activateReel();
+    } else if (state.reelActive) {
+      deactivateReel();
+    }
   }
 
   function filenameBase() {
@@ -485,43 +627,54 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   }
 
   function supportsMode(mode) {
+    if (mode === 'reel') return support.canvasStream && support.mediaRecorder;
     if (mode === 'stage') return support.cropTarget;
     return true;
   }
 
   function updateSupportUI() {
-    $('recorder-support').textContent = support.cropTarget ? 'Chromium' : 'Desktop';
-    $('recorder-support').title = support.cropTarget
-      ? 'Automatic diagram cropping is available.'
-      : 'Automatic diagram cropping is unavailable; use Select area.';
+    $('recorder-support').textContent = support.canvasStream ? 'HD reel' : support.cropTarget ? 'Chromium' : 'Desktop';
+    $('recorder-support').title = support.canvasStream
+      ? 'Renders a sharp, high-resolution lesson video directly in the browser.'
+      : support.cropTarget
+        ? 'Automatic diagram cropping is available.'
+        : 'Automatic diagram cropping is unavailable; use Select area.';
     if (!support.secure) {
       setStatus('Screen capture requires localhost or HTTPS.', true);
-    } else if (!support.display) {
-      setStatus('This browser does not support screen capture.', true);
     } else if (!support.mediaRecorder) {
       setStatus('This browser does not support MediaRecorder.', true);
     } else if (!support.formats.some((format) => format.supported)) {
       setStatus('No supported recording format in this browser.', true);
+    } else if (!support.display && !support.canvasStream) {
+      setStatus('This browser does not support video capture.', true);
     }
   }
+
+  const MODE_HINTS = {
+    reel: 'Renders the lesson at 1080×1920 with a large title, sharp vector artwork and captions added in the video itself. No picker or window-size limits. Records at up to 30 fps.',
+    stage: 'Records just the lesson diagram. In the browser picker, choose This Tab. Sharing a screen or window will switch to Select area.',
+    custom: 'Share any screen, window, or tab, then drag a frame over the diagram. Only the framed area is recorded.',
+    full: 'Records the complete screen, window, or tab you share.',
+  };
 
   function applySettingsUI() {
     document.querySelectorAll('[data-rec-mode]').forEach((btn) => {
       const mode = btn.dataset.recMode;
       btn.classList.toggle('is-active', mode === settings.mode);
       btn.disabled = !supportsMode(mode) || state.busy || engine.isRecording;
-      btn.title = !supportsMode(mode) ? 'Diagram only needs Chrome or Edge; use Select area instead.' : MODE_TITLES[mode] || '';
+      btn.title = !supportsMode(mode)
+        ? mode === 'reel'
+          ? 'Lesson reel needs canvas recording support (Chrome, Edge, or Safari 16+).'
+          : 'Diagram only needs Chrome or Edge; use Select area instead.'
+        : MODE_TITLES[mode] || '';
     });
-    $('recorder-mode-hint').textContent =
-      settings.mode === 'stage'
-        ? 'Records just the lesson diagram. In the browser picker, choose This Tab. Sharing a screen or window will switch to Select area.'
-        : settings.mode === 'custom'
-          ? 'Share any screen, window, or tab, then drag a frame over the diagram. Only the framed area is recorded.'
-          : 'Records the complete screen, window, or tab you share.';
+    $('recorder-mode-hint').textContent = MODE_HINTS[settings.mode] || MODE_HINTS.reel;
+    pickBtn.hidden = isReelMode();
 
     document.querySelectorAll('[data-rec-fps]').forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.recFps) === settings.fps);
       btn.disabled = state.busy;
+      btn.title = isReelMode() && Number(btn.dataset.recFps) > 30 ? 'Lesson reel records at up to 30 fps.' : '';
     });
     document.querySelectorAll('[data-rec-quality]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.recQuality === settings.quality);
@@ -561,8 +714,9 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     if (settings.micDeviceId && !state.micDevices.some((device) => device.deviceId === settings.micDeviceId)) {
       $('recorder-mic-device').value = '';
     }
-    $('recorder-system-audio').disabled = state.busy || engine.isRecording || !support.display;
+    $('recorder-system-audio').disabled = state.busy || engine.isRecording || !support.display || isReelMode();
 
+    syncReelState();
     updateFormatNote();
     updateSystemNote();
     updateSourceReadout();
@@ -578,7 +732,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       return;
     }
     const chosen = settings.format === 'auto' ? auto : resolveFormat(settings.format) || auto;
-    const codec = chosen.container === 'mp4' ? 'H.264 + AAC' : 'VP9 + Opus';
+    const codec = chosen.container === 'mp4' ? 'H.264 Main + AAC' : 'VP9 + Opus';
     note.textContent =
       settings.format === 'auto'
         ? `Auto selects ${chosen.label} (${codec}) when the browser supports it.`
@@ -587,6 +741,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   function updateSystemNote() {
     const el = $('recorder-system-note');
+    if (isReelMode()) {
+      el.textContent = 'Lesson reel records narration from the microphone only. Tab and system audio need a screen-share capture mode.';
+      return;
+    }
     if (!support.display) {
       el.textContent = 'Screen capture is not available in this browser.';
       return;
@@ -610,6 +768,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       el.textContent = 'No source selected';
       return;
     }
+    if (isReelMode()) {
+      el.textContent = `${state.previewW}×${state.previewH} · Lesson reel`;
+      return;
+    }
     const crop = engine.cropped ? ' · auto-cropped' : settings.mode === 'custom' ? ' · select area' : '';
     el.textContent = `${state.previewW}×${state.previewH} · ${surfaceLabel(state.displaySurface)}${crop}`;
     $('recorder-pick').textContent = 'Change source';
@@ -619,8 +781,13 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     const active = state.sourceReady && settings.mode === 'custom' && Boolean(state.previewW);
     cropEl.hidden = !active;
     $('recorder-crop-controls').hidden = !active;
-    $('recorder-preview-tag').hidden = !state.sourceReady;
     $('recorder-crop-fit').hidden = !active || state.displaySurface !== 'browser';
+    if (isReelMode()) {
+      $('recorder-preview-tag').hidden = !state.reelActive;
+      if (state.reelActive) $('recorder-preview-tag').textContent = `Lesson reel · ${state.previewW}×${state.previewH}`;
+      return;
+    }
+    $('recorder-preview-tag').hidden = !state.sourceReady;
     if (state.sourceReady) {
       $('recorder-preview-tag').textContent = engine.cropped
         ? 'Diagram crop'
@@ -632,20 +799,20 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   function updateControls() {
     const needsArea = settings.mode === 'custom' && state.needsSelection && !state.cropRegion;
-    const ready =
+    const baseReady =
       support.secure &&
-      support.display &&
       support.mediaRecorder &&
       support.formats.some((format) => format.supported) &&
-      state.sourceReady &&
-      state.previewW > 0 &&
       !state.busy &&
-      !engine.isRecording &&
-      !needsArea;
+      !engine.isRecording;
+    const reelReady = baseReady && support.canvasStream;
+    const screenReady = baseReady && support.display && state.sourceReady && state.previewW > 0 && !needsArea;
+    const ready = isReelMode() ? reelReady : screenReady;
     startBtn.disabled = !ready;
     startBtn.textContent = engine.isRecording ? 'Recording…' : 'Start Recording';
-    startBtn.title = needsArea ? 'Drag a frame over the diagram first.' : '';
+    startBtn.title = needsArea && !isReelMode() ? 'Drag a frame over the diagram first.' : '';
     pickBtn.disabled = state.busy || engine.isRecording;
+    pickBtn.hidden = isReelMode();
     $('recorder-close').disabled = state.busy || engine.isRecording;
     $('recorder-cancel').disabled = state.busy || engine.isRecording;
     $('recorder-crop-aspects').querySelectorAll('button').forEach((btn) => {
@@ -668,7 +835,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         state.busy || (format !== 'auto' && !support.formats.some((item) => item.container === format && item.supported));
     });
     $('recorder-resolution').disabled = state.busy || settings.mode !== 'custom';
-    $('recorder-system-audio').disabled = state.busy || engine.isRecording || !support.display;
+    $('recorder-system-audio').disabled = state.busy || engine.isRecording || !support.display || isReelMode();
     $('recorder-countdown').disabled = state.busy;
     $('recorder-autodownload').disabled = state.busy;
   }
@@ -842,6 +1009,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   async function chooseSource() {
     if (state.busy || engine.isRecording) return;
+    if (isReelMode()) {
+      activateReel();
+      return;
+    }
     if (!support.display) {
       setStatus('Screen capture is not supported in this browser.', true);
       return;
@@ -1176,7 +1347,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   function showCountdown(seconds = 3) {
     return new Promise((resolve) => {
-      const el = $('recorder-countdown');
+      const el = $('recorder-countdown-overlay');
       const num = $('recorder-countdown-num');
       let remaining = seconds;
       let settled = false;
@@ -1277,11 +1448,17 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     updateControls();
     const captureBlocked =
       !support.secure ||
-      !support.display ||
       !support.mediaRecorder ||
-      !support.formats.some((format) => format.supported);
+      !support.formats.some((format) => format.supported) ||
+      (isReelMode() ? !support.canvasStream : !support.display);
     if (!captureBlocked) {
-      setStatus(state.sourceReady ? 'Source ready.' : 'Choose a source, then start recording.');
+      setStatus(
+        isReelMode()
+          ? 'Lesson reel ready — start when you are.'
+          : state.sourceReady
+            ? 'Source ready.'
+            : 'Choose a source, then start recording.',
+      );
     }
   }
 
@@ -1298,6 +1475,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     if (engine.isRecording) return;
     stopMeters();
     engine.releaseAll();
+    deactivateReel();
     state.busy = false;
     state.sourceReady = false;
     state.acquiredMode = '';
@@ -1322,7 +1500,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     showSetupOrResult();
     applySettingsUI();
     updateControls();
-    setStatus('Choose a source, then start recording.');
+    setStatus(isReelMode() ? 'Lesson reel ready — start when you are.' : 'Choose a source, then start recording.');
     startMeters();
     dialog.focus();
   }
@@ -1401,24 +1579,37 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   async function startRecording() {
     if (state.busy || engine.isRecording) return;
-    if (!state.sourceReady) {
-      await chooseSource();
-      if (state.sourceReady) setStatus('Source ready — review the area, then start recording.');
-      return;
-    }
-    if (!state.previewW || !state.previewH) {
-      setStatus('Waiting for the source preview to become ready. Try again in a moment.', true);
-      return;
-    }
-    if (settings.mode === 'custom' && !state.cropRegion) {
-      if (state.needsSelection) {
-        setStatus('Drag a frame over the diagram before recording.', true);
+    const reelMode = isReelMode();
+    if (reelMode) {
+      if (!support.canvasStream || !support.mediaRecorder) {
+        setStatus('Lesson reel recording is not supported in this browser.', true);
         return;
       }
-      initCropRegion();
-      if (!state.cropRegion) {
-        setStatus('Set a crop area before recording.', true);
+      if (!state.reelActive) activateReel();
+      if (!state.reelActive) {
+        setStatus('The lesson reel could not start. Try closing and reopening the recorder.', true);
         return;
+      }
+    } else {
+      if (!state.sourceReady) {
+        await chooseSource();
+        if (state.sourceReady) setStatus('Source ready — review the area, then start recording.');
+        return;
+      }
+      if (!state.previewW || !state.previewH) {
+        setStatus('Waiting for the source preview to become ready. Try again in a moment.', true);
+        return;
+      }
+      if (settings.mode === 'custom' && !state.cropRegion) {
+        if (state.needsSelection) {
+          setStatus('Drag a frame over the diagram before recording.', true);
+          return;
+        }
+        initCropRegion();
+        if (!state.cropRegion) {
+          setStatus('Set a crop area before recording.', true);
+          return;
+        }
       }
     }
     if (settings.format !== 'auto' && !resolveFormat(settings.format)) {
@@ -1426,15 +1617,71 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       return;
     }
 
+    const ctx = getContext() || {};
+    let pausedLesson = false;
+    const resumeLesson = () => {
+      if (!pausedLesson) return;
+      pausedLesson = false;
+      getContext()?.resumeLesson?.();
+    };
+    if (reelMode && ctx.isLessonPlaying?.()) {
+      // The reel encoder needs a couple of seconds to spin up. Freeze the
+      // lesson while it warms up and resume the moment REC goes live, so the
+      // first beats of the take are not lost.
+      ctx.pauseLesson?.();
+      pausedLesson = true;
+    }
+
     stopMeters();
     state.busy = true;
     updateControls();
     setStatus('Get ready…');
+
+    let reel = null;
+    let reelFps = 0;
+    if (reelMode) {
+      reel = ensureReel();
+      const info = reelInfo();
+      reel.setSize(info.width, info.height);
+      reel.setCategory(info.category);
+      reelFps = Math.min(30, settings.fps);
+      try {
+        // Draw a complete first frame and attach the canvas track before the
+        // countdown, so the encoder starts with a valid high-resolution frame.
+        await reel.render();
+        const track = reel.ensureStream(reelFps);
+        if (!track) throw new Error('The lesson reel could not create a video track.');
+        engine.attachVideoTrack(track, { width: reel.width, height: reel.height });
+        state.sourceReady = true;
+        state.acquiredMode = 'reel';
+        state.displaySurface = 'canvas';
+        state.previewW = reel.width;
+        state.previewH = reel.height;
+        moveReelToStage();
+        reel.start({ capture: true, fps: reelFps });
+      } catch (error) {
+        resumeLesson();
+        state.busy = false;
+        restoreOverlay();
+        setStatus(error?.message || 'Could not start the lesson reel.', true);
+        showToast(error?.message || 'Could not start the lesson reel.', 'error');
+        startMeters();
+        updateControls();
+        dialog.focus();
+        return;
+      }
+    }
+
     minimizeOverlay();
 
     if (settings.countdown) {
       const canceled = await showCountdown(3);
       if (canceled) {
+        resumeLesson();
+        if (reelMode) {
+          returnReelToPreview();
+          engine.clearSource();
+        }
         restoreOverlay();
         state.busy = false;
         setStatus('Recording canceled.');
@@ -1445,18 +1692,46 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       }
     }
 
+    // Reel capture takes a moment to spin up the high-resolution encoder.
+    // Show that work in the HUD so the take does not appear to be live before
+    // MediaRecorder has actually started its timeline.
+    if (reelMode) {
+      $('recorder-hud').hidden = false;
+      $('recorder-hud').classList.remove('is-live');
+      $('recorder-hud-state').textContent = 'STARTING';
+      $('recorder-hud-time').textContent = '00:00';
+      $('recorder-hud-meta').textContent = 'Preparing encoder…';
+      $('recorder-hud-pause').disabled = true;
+      $('recorder-hud-stop').disabled = true;
+    }
+
     try {
-      await engine.setFps(settings.fps);
-      const dims = outputInfo();
-      await engine.start({
-        fps: settings.fps,
-        format: settings.format,
-        quality: settings.quality,
-        width: dims.width,
-        height: dims.height,
-        filenameBase: filenameBase(),
-        crop: buildCropOptions(),
-      });
+      if (reelMode) {
+        await engine.start({
+          fps: reelFps,
+          format: settings.format,
+          quality: settings.quality,
+          width: reel.width,
+          height: reel.height,
+          filenameBase: filenameBase(),
+          crop: null,
+        });
+      } else {
+        await engine.setFps(settings.fps);
+        const dims = outputInfo();
+        await engine.start({
+          fps: settings.fps,
+          format: settings.format,
+          quality: settings.quality,
+          width: dims.width,
+          height: dims.height,
+          filenameBase: filenameBase(),
+          crop: buildCropOptions(),
+        });
+      }
+      // MediaRecorder is now live; let the lesson continue from the frame the
+      // take actually starts on.
+      resumeLesson();
       state.busy = false;
       updateControls();
       $('recorder-hud').hidden = false;
@@ -1466,6 +1741,12 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       $('recorder-hud').classList.add('is-live');
       window.addEventListener('beforeunload', warnBeforeUnload);
     } catch (error) {
+      resumeLesson();
+      if (reelMode) {
+        $('recorder-hud').hidden = true;
+        returnReelToPreview();
+        engine.clearSource();
+      }
       restoreOverlay();
       state.busy = false;
       setStatus(error?.message || 'Could not start the recording.', true);
@@ -1498,6 +1779,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       $('recorder-hud').hidden = true;
       $('recorder-hud').classList.remove('is-live');
       stopMeters();
+      returnReelToPreview({ resume: false });
       state.sourceReady = false;
       state.acquiredMode = '';
       state.hasSystemAudio = false;
@@ -1557,10 +1839,12 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     if (!btn || state.busy || engine.isRecording) return;
     const mode = btn.dataset.recMode;
     if (!supportsMode(mode) || mode === settings.mode) return;
+    const previousMode = settings.mode;
     settings.mode = mode;
     saveSettings(settings);
+    if (previousMode === 'reel') deactivateReel();
     resetAcquiredSource();
-    setStatus(`${MODE_LABELS[mode]} selected. Choose a source.`);
+    setStatus(mode === 'reel' ? 'Lesson reel ready — start when you are.' : `${MODE_LABELS[mode]} selected. Choose a source.`);
     applySettingsUI();
   });
 
@@ -1749,6 +2033,11 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     destroy() {
       if (engine.isRecording) engine.cancel();
       else engine.releaseAll();
+      if (state.reel) {
+        state.reel.dispose();
+        state.reel = null;
+      }
+      state.reelActive = false;
       window.removeEventListener('beforeunload', warnBeforeUnload);
       stopMeters();
       discardResult();
