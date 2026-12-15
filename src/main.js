@@ -6,10 +6,10 @@
 ============================================================================*/
 
 import { mountDiagram } from './diagram/engine.js';
+import { createIllustrationLayer } from './diagram/short-illustrations.js';
 import { mountConcept } from './diagram/concept-motion.js';
 import { captionProgress } from './diagram/word-timing.js';
 import { findLesson, lessons } from './lessons/index.js';
-import { findInternetReferenceStep } from './lessons/internet.js';
 import { mountRecorder } from './recorder/recorder-ui.js';
 
 const Z = (s, el = document) => el.querySelector(s);
@@ -54,64 +54,66 @@ const DEFAULT_STUDIO = {
   countdownOnPlay: false,
 };
 
-function loadStudio() {
+function loadStudio(aspect) {
+  const defaults = aspect ? { ...DEFAULT_STUDIO, aspect, captionPos: 'bottom' } : DEFAULT_STUDIO;
+  const key = aspect ? 'sde:shorts-studio' : 'sde:studio';
   try {
-    const raw = localStorage.getItem('sde:studio');
-    if (!raw) return { ...DEFAULT_STUDIO };
+    const raw = localStorage.getItem(key);
+    if (!raw) return { ...defaults };
     const parsed = JSON.parse(raw);
-    if (parsed.explanationVersion !== DEFAULT_STUDIO.explanationVersion) {
+    if (parsed.explanationVersion !== defaults.explanationVersion) {
       Object.assign(parsed, {
-        explanationVersion: DEFAULT_STUDIO.explanationVersion,
-        aspect: '16:9',
+        explanationVersion: defaults.explanationVersion,
+        aspect: defaults.aspect,
         showHeader: false,
         showBuildsOn: false,
         showPlainEnglish: false,
         showMetrics: true,
         showLegend: true,
-        captionPos: 'none',
+        captionPos: defaults.captionPos,
       });
-      localStorage.setItem('sde:studio', JSON.stringify(parsed));
+      localStorage.setItem(key, JSON.stringify(parsed));
     }
     const captionPos = VALID_CAPTION_POS.has(parsed.captionPos)
       ? parsed.captionPos
       : parsed.showCaption === false
         ? 'none'
-        : DEFAULT_STUDIO.captionPos;
+        : defaults.captionPos;
     const rawScale = Number(parsed.scaleMult);
     const rawOffset = Number(parsed.offsetY);
     return {
-      explanationVersion: DEFAULT_STUDIO.explanationVersion,
-      aspect: Object.hasOwn(ASPECT_RATIOS, parsed.aspect) ? parsed.aspect : DEFAULT_STUDIO.aspect,
-      surround: VALID_SURROUND.has(parsed.surround) ? parsed.surround : DEFAULT_STUDIO.surround,
-      borderless: typeof parsed.borderless === 'boolean' ? parsed.borderless : DEFAULT_STUDIO.borderless,
-      scaleMult: VALID_SCALES.includes(rawScale) ? rawScale : DEFAULT_STUDIO.scaleMult,
-      offsetY: VALID_OFFSETS.includes(rawOffset) ? rawOffset : DEFAULT_STUDIO.offsetY,
-      showHeader: typeof parsed.showHeader === 'boolean' ? parsed.showHeader : DEFAULT_STUDIO.showHeader,
-      showBuildsOn: typeof parsed.showBuildsOn === 'boolean' ? parsed.showBuildsOn : DEFAULT_STUDIO.showBuildsOn,
+      explanationVersion: defaults.explanationVersion,
+      aspect: Object.hasOwn(ASPECT_RATIOS, parsed.aspect) ? parsed.aspect : defaults.aspect,
+      surround: VALID_SURROUND.has(parsed.surround) ? parsed.surround : defaults.surround,
+      borderless: typeof parsed.borderless === 'boolean' ? parsed.borderless : defaults.borderless,
+      scaleMult: VALID_SCALES.includes(rawScale) ? rawScale : defaults.scaleMult,
+      offsetY: VALID_OFFSETS.includes(rawOffset) ? rawOffset : defaults.offsetY,
+      showHeader: typeof parsed.showHeader === 'boolean' ? parsed.showHeader : defaults.showHeader,
+      showBuildsOn: typeof parsed.showBuildsOn === 'boolean' ? parsed.showBuildsOn : defaults.showBuildsOn,
       showPlainEnglish:
         typeof parsed.showPlainEnglish === 'boolean'
           ? parsed.showPlainEnglish
-          : DEFAULT_STUDIO.showPlainEnglish,
-      showMetrics: typeof parsed.showMetrics === 'boolean' ? parsed.showMetrics : DEFAULT_STUDIO.showMetrics,
-      showLegend: typeof parsed.showLegend === 'boolean' ? parsed.showLegend : DEFAULT_STUDIO.showLegend,
+          : defaults.showPlainEnglish,
+      showMetrics: typeof parsed.showMetrics === 'boolean' ? parsed.showMetrics : defaults.showMetrics,
+      showLegend: typeof parsed.showLegend === 'boolean' ? parsed.showLegend : defaults.showLegend,
       captionPos,
       captionStyle: VALID_CAPTION_STYLES.has(parsed.captionStyle)
         ? parsed.captionStyle
-        : DEFAULT_STUDIO.captionStyle,
-      showProgress: typeof parsed.showProgress === 'boolean' ? parsed.showProgress : DEFAULT_STUDIO.showProgress,
-      showSafeZones: typeof parsed.showSafeZones === 'boolean' ? parsed.showSafeZones : DEFAULT_STUDIO.showSafeZones,
-      watermark: typeof parsed.watermark === 'string' ? parsed.watermark.slice(0, 32) : DEFAULT_STUDIO.watermark,
+        : defaults.captionStyle,
+      showProgress: typeof parsed.showProgress === 'boolean' ? parsed.showProgress : defaults.showProgress,
+      showSafeZones: typeof parsed.showSafeZones === 'boolean' ? parsed.showSafeZones : defaults.showSafeZones,
+      watermark: typeof parsed.watermark === 'string' ? parsed.watermark.slice(0, 32) : defaults.watermark,
       countdownOnPlay:
-        typeof parsed.countdownOnPlay === 'boolean' ? parsed.countdownOnPlay : DEFAULT_STUDIO.countdownOnPlay,
+        typeof parsed.countdownOnPlay === 'boolean' ? parsed.countdownOnPlay : defaults.countdownOnPlay,
     };
   } catch {
-    return { ...DEFAULT_STUDIO };
+    return { ...defaults };
   }
 }
 
 function saveStudio(studioState) {
   try {
-    localStorage.setItem('sde:studio', JSON.stringify(studioState));
+    localStorage.setItem(currentLesson.aspect ? 'sde:shorts-studio' : 'sde:studio', JSON.stringify(studioState));
   } catch {
     // Ignore storage quota errors in restricted environments.
   }
@@ -170,7 +172,7 @@ app.innerHTML = `
             <button class="pb-btn" id="studio-btn" type="button" aria-expanded="false" aria-controls="studio-popover" title="Customize recording format and framing">Format: 16:9</button>
           </div>
 
-          <button class="pb-btn is-on" id="notes-btn" type="button" aria-expanded="true" aria-controls="notes-drawer" title="Show or hide explanation panel (N)">Explanation</button>
+          <button class="pb-btn" id="notes-btn" type="button" aria-expanded="false" aria-controls="notes-drawer" title="Show or hide explanation panel (N)">Explanation</button>
           <button class="pb-btn" id="record-btn" type="button" aria-pressed="false" title="Distraction-free recording view (F)">Record View</button>
         </div>
         <button class="theme-btn" id="theme" type="button" title="Switch theme" aria-label="Switch theme">${initialTheme === 'dark' ? '☀️' : '🌙'}</button>
@@ -265,7 +267,7 @@ app.innerHTML = `
           <div class="studio-checks">
             <span class="studio-sec__label">On-Screen Overlays</span>
             <label class="studio-check">
-              <span>Step Title &amp; Layer Pill</span>
+              <span>Title &amp; Layer Pill</span>
               <input type="checkbox" id="opt-header" />
             </label>
             <label class="studio-check">
@@ -314,9 +316,9 @@ app.innerHTML = `
       </aside>
 
       <main class="lesson">
-        <aside class="notes-drawer is-open" id="notes-drawer" aria-label="Step explanation and notes">
+        <aside class="notes-drawer" id="notes-drawer" aria-label="Explanation and notes" inert>
           <div class="notes-head">
-            <span class="notes-head__title">Step Explanation</span>
+            <span class="notes-head__title">Explanation</span>
             <button class="notes-close" id="notes-close" type="button" aria-label="Collapse explanation panel">✕</button>
           </div>
           <div class="notes-scroll" id="notes-scroll"></div>
@@ -380,6 +382,7 @@ app.innerHTML = `
 
 /*------------------------------------------------------------------------- state ----------------------------------------*/
 let currentLesson = lessons[0];
+const isSingleTake = () => Boolean(currentLesson.seriesPart || currentLesson.singleTake);
 let step = 0;
 const autoNextByLesson = new Map();
 let loop = false;
@@ -395,7 +398,7 @@ let studioTab = 'format';
 const sidebarOverlay = window.matchMedia('(max-width: 980px)');
 const mobileHeaderOverlay = window.matchMedia('(max-width: 640px)');
 let sidebarCollapsed = sidebarOverlay.matches;
-let notesOpen = !sidebarOverlay.matches;
+let notesOpen = false;
 let mobileMenuOpen = false;
 let recordMode = false;
 let hudIdleTimer = 0;
@@ -680,7 +683,7 @@ function updatePhaseCaption(sample) {
   txtEl.replaceChildren(...captionWords.flatMap((span, index) => (index ? [' ', span] : [span])));
 
   if (asideTxtEl) {
-    asideCaptionWords = buildWordSpans(sample.phase?.caption);
+    asideCaptionWords = buildWordSpans(sample.phase.voiceover || sample.phase.caption);
     asideTxtEl.replaceChildren(...asideCaptionWords.flatMap((span, index) => (index ? [' ', span] : [span])));
   }
   highlightedWord = -1;
@@ -691,31 +694,64 @@ function updatePhaseCaption(sample) {
   });
 }
 
+const expandedLessons = new Set();
 function renderSidebar() {
   const tree = Z('#course-tree');
   tree.replaceChildren();
   Z('#topic-meta').textContent = `${lessons.length} ${lessons.length === 1 ? 'topic' : 'topics'}`;
 
+  const sections = new Map();
   lessons.forEach((lessonItem) => {
+    if (!sections.has(lessonItem.category)) {
+      const section = document.createElement('section');
+      const heading = document.createElement('h3');
+      heading.className = 'course-category';
+      heading.textContent = lessonItem.category;
+      section.appendChild(heading);
+      tree.appendChild(section);
+      sections.set(lessonItem.category, section);
+    }
+    const section = sections.get(lessonItem.category);
     const isCurrentLesson = lessonItem.id === currentLesson.id;
+    const hasSteps = lessonItem.steps.length > 1;
+    const expanded = hasSteps && expandedLessons.has(lessonItem.id);
     const mod = document.createElement('div');
-    mod.className = `mod${isCurrentLesson ? ' is-open' : ''}`;
+    mod.className = `mod${expanded ? ' is-open' : ''}`;
 
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 'mod__head';
-    const cat = lessonItem.category
-      ? `<span class="mod__cat">${lessonItem.category}</span>`
-      : '';
-    head.innerHTML = `<span>${cat}<span class="mod__title">${lessonItem.title}</span></span><span class="mod__chev">▾</span>`;
+    head.textContent = lessonItem.title;
+    if (lessonItem.subtitle) {
+      const sub = document.createElement('span');
+      sub.className = 'mod__subtitle';
+      sub.textContent = lessonItem.subtitle;
+      head.append(sub);
+    }
+    if (isCurrentLesson) head.setAttribute('aria-current', 'page');
+    if (hasSteps) {
+      head.insertAdjacentHTML('beforeend', '<span class="mod__chev" aria-hidden="true">▾</span>');
+      head.setAttribute('aria-expanded', String(expanded));
+    }
     head.addEventListener('click', () => {
+      if (hasSteps) {
+        if (expanded && isCurrentLesson) expandedLessons.delete(lessonItem.id);
+        else expandedLessons.add(lessonItem.id);
+      }
       if (lessonItem.id !== currentLesson.id) {
         selectLesson(lessonItem.id, 0);
-      } else {
-        mod.classList.toggle('is-open');
+      } else if (hasSteps) {
+        renderSidebar();
+        tree.querySelector('[aria-current="page"]')?.focus();
+      }
+      if (!hasSteps && sidebarOverlay.matches) {
+        sidebarCollapsed = true;
+        syncSidebarState();
       }
     });
-
+    section.appendChild(mod);
+    mod.appendChild(head);
+    if (!expanded) return;
     const body = document.createElement('div');
     body.className = 'mod__body';
     const list = document.createElement('div');
@@ -743,8 +779,7 @@ function renderSidebar() {
     });
 
     body.appendChild(list);
-    mod.append(head, body);
-    tree.appendChild(mod);
+    mod.appendChild(body);
   });
 
   Z('#progress').textContent = `${step + 1} / ${currentLesson.steps.length}`;
@@ -765,7 +800,8 @@ const LEGEND_INFO = {
 function renderStageHeader(s) {
   const stepNo = String(step + 1).padStart(2, '0');
   const total = String(currentLesson.steps.length).padStart(2, '0');
-  Z('#stage-step-pill').textContent = `STEP ${stepNo} / ${total}`;
+  Z('#stage-step-pill').textContent = currentLesson.seriesPart
+    ? `PART ${currentLesson.seriesPart}` : isSingleTake() ? '' : `STEP ${stepNo} / ${total}`;
 
   const layerEl = Z('#stage-layer-pill');
   layerEl.textContent = s.layer || '';
@@ -814,7 +850,7 @@ function renderStageHeader(s) {
     legendEl.classList.add('is-hidden');
   }
 
-  Z('#stage-title').textContent = s.title || s.short;
+  Z('#stage-title').textContent = currentLesson.subtitle || s.title || s.short;
   const buildsEl = Z('#stage-builds-on');
   buildsEl.textContent = s.buildsOn || '';
   buildsEl.classList.toggle('is-hidden', !studio.showBuildsOn || !s.buildsOn);
@@ -905,15 +941,21 @@ function renderNotesDrawer(s) {
     : '';
 
   const phases = s.diagram?.phases ?? [];
+  let elapsed = 0;
+  const markers = phases.map((phase, i) => {
+    const marker = isSingleTake() ? formatTimecode(elapsed) : `${i + 1}.`;
+    elapsed += phase.duration + phase.holdMs;
+    return marker;
+  });
   const phasesHtml = phases.length
     ? `<div>
-        <h3 class="notes-section-title">Scene beats</h3>
+        <h3 class="notes-section-title">${phases[0].voiceover ? 'Presenter script' : 'Scene beats'}</h3>
         <div class="notes-phases">${phases
           .map(
             (p, idx) =>
               `<button class="notes-phase-btn${idx === activePhaseIndex ? ' is-active' : ''}" type="button" data-jump-phase="${idx}">
-                <span class="notes-phase-no">${idx + 1}.</span>
-                <span>${p.caption}</span>
+                <span class="notes-phase-no">${markers[idx]}</span>
+                <span>${p.voiceover || p.caption}</span>
               </button>`,
           )
           .join('')}</div>
@@ -926,7 +968,7 @@ function renderNotesDrawer(s) {
 
   scroll.innerHTML = `
     <div class="aside-meta">
-      <span class="aside-step-badge">STEP ${stepNo} / ${total}</span>
+      ${isSingleTake() ? '' : `<span class="aside-step-badge">STEP ${stepNo} / ${total}</span>`}
       ${layerBadge}
     </div>
     <h2 class="notes-title">${s.title || s.short}</h2>
@@ -935,7 +977,7 @@ function renderNotesDrawer(s) {
     <div class="aside-live-beat">
       <div class="aside-live-head">
         <span class="aside-live-label">Current Narration</span>
-        <span class="aside-phase-num" id="aside-phase-num">1 / ${Math.max(1, phases.length)}</span>
+        ${isSingleTake() ? '' : `<span class="aside-phase-num" id="aside-phase-num">1 / ${Math.max(1, phases.length)}</span>`}
       </div>
       <div class="aside-phase-text" id="aside-phase-text">${phases[0]?.caption || ''}</div>
       <div class="aside-cues" id="aside-cues" hidden></div>
@@ -959,6 +1001,10 @@ function renderNotesDrawer(s) {
 
 function renderStepUI() {
   const s = currentLesson.steps[step];
+  document.documentElement.classList.toggle('recording-part', isSingleTake());
+  Z('#restart-btn').title = currentLesson.seriesPart ? 'Restart part (R)' : isSingleTake() ? 'Restart lesson (R)' : 'Restart step (R)';
+  Z('#restart-btn').setAttribute('aria-label', Z('#restart-btn').title);
+  Z('#loop-toggle').title = currentLesson.seriesPart ? 'Loop this part' : isSingleTake() ? 'Loop this lesson' : 'Loop continuously back to Step 1';
   Z('#stage-viewport').dataset.lesson = currentLesson.id;
   syncPlaybackToggles();
   Z('#topic-crumb').textContent = currentLesson.title;
@@ -994,6 +1040,7 @@ function mountStepDiagram(idx, { autoplay = true } = {}) {
   progressFill.style.transform = 'scaleX(0)';
 
   const phases = s.diagram?.phases ?? [];
+  const updateIllustration = phases.some(phase => phase.art) ? createIllustrationLayer(newSlot) : null;
   if (phases.length > 0) {
     Z('#phase-num').textContent = `1 / ${phases.length}`;
     Z('#phase-text').textContent = phases[0]?.caption || '';
@@ -1020,16 +1067,22 @@ function mountStepDiagram(idx, { autoplay = true } = {}) {
     },
     onProgress: (sample) => {
       if (token !== mountToken) return;
-      const { index } = captionProgress(sample);
+      updateIllustration?.(sample);
+      const { index, progress } = captionProgress(sample);
       if (index !== highlightedWord) {
         highlightedWord = index;
         captionWords.forEach((word, i) => {
           word.classList.toggle('is-current', i === index);
           word.classList.toggle('is-read', i <= index);
         });
+      }
+      const spokenIndex = sample.phase.voiceover
+        ? Math.min(asideCaptionWords.length-1, Math.floor(progress * asideCaptionWords.length))
+        : index;
+      if (!asideCaptionWords[spokenIndex]?.classList.contains('is-current')) {
         asideCaptionWords.forEach((word, i) => {
-          word.classList.toggle('is-current', i === index);
-          word.classList.toggle('is-read', i <= index);
+          word.classList.toggle('is-current', i === spokenIndex);
+          word.classList.toggle('is-read', i <= spokenIndex);
         });
       }
       progressFill.style.transform = `scaleX(${sample.totalProgress})`;
@@ -1061,10 +1114,18 @@ function mountStepDiagram(idx, { autoplay = true } = {}) {
   });
 
   syncPlayButtons(autoplay, false);
+  if (updateIllustration) {
+    const deactivate = activeDiagram.deactivate;
+    activeDiagram.deactivate = () => {
+      updateIllustration.destroy();
+      deactivate();
+    };
+  }
   newSlot.getBoundingClientRect();
   newSlot.classList.add('is-active');
 
   outgoingCleanupTimer = window.setTimeout(() => {
+    oldController?.destroy?.();
     oldSlots.forEach((slot) => slot.remove());
   }, 400);
 }
@@ -1080,7 +1141,9 @@ function go(idx, { hash = true, autoplay = true } = {}) {
 }
 
 function selectLesson(lessonId, startStep = 0) {
+  if (notesOpen && currentLesson.id !== lessonId) setNotesOpen(false);
   currentLesson = findLesson(lessonId);
+  studio = loadStudio(currentLesson.aspect);
   go(startStep, { autoplay: false });
 }
 
@@ -1253,6 +1316,7 @@ Z('#opt-watermark').addEventListener('input', (e) => {
 
 function setNotesOpen(open) {
   notesOpen = open;
+  Z('#notes-drawer').inert = !open;
   Z('#notes-drawer').classList.toggle('is-open', open);
   Z('#notes-btn').classList.toggle('is-on', open);
   Z('#notes-btn').setAttribute('aria-expanded', String(open));
@@ -1402,19 +1466,16 @@ window.addEventListener('keydown', (e) => {
 
 function syncFromHash() {
   const hash = /^#\/([\w-]+)\/(\d+)$/.exec(location.hash);
-  if (hash?.[1] === 'internet-reference') {
-    const number = Number(hash[2]);
-    currentLesson = findLesson('internet');
-    step = Math.max(0, findInternetReferenceStep(number));
-    return number;
-  }
-  currentLesson = findLesson(hash?.[1]);
+  currentLesson = findLesson(hash?.[1], Number(hash?.[2]));
   const requestedStep = hash?.[1] === currentLesson.id ? Number(hash[2]) - 1 : 0;
   step = currentLesson.steps[requestedStep] ? requestedStep : 0;
 }
 
 function openLinkedStep() {
+  const previous = currentLesson;
   syncFromHash();
+  if (notesOpen && currentLesson !== previous) setNotesOpen(false);
+  studio = loadStudio(currentLesson.aspect);
   go(step, { autoplay: false });
 }
 
@@ -1431,7 +1492,7 @@ mountRecorder({
   getContext: () => ({
     lessonId: currentLesson.id,
     lessonTitle: currentLesson.title,
-    stepNumber: step + 1,
+    stepNumber: isSingleTake() ? null : step + 1,
     aspect: stageAspect(),
   }),
 });

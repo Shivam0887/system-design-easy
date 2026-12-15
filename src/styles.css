@@ -569,7 +569,10 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.mod__cat {
+.course-category {
+  margin: 12px 0 5px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
   display: block;
   font-size: 9.5px;
   font-weight: 700;
@@ -577,6 +580,17 @@ body {
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
+.course section:first-child .course-category { margin-top: 0; border-top: 0; }
+.mod__head[aria-current="page"] { background: var(--paper-2); box-shadow: inset 3px 0 var(--ink); }
+.mod__head { padding-inline: 8px; border-radius: 4px; }
+.mod__head:has(.mod__subtitle) { flex-direction: column; align-items: flex-start; gap: 3px; padding-block: 7px; }
+.mod__subtitle { font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+/* A recording part is one uninterrupted take. Its cues are visible only in the script. */
+html.recording-part :is(.drawer-foot, .step-navigation, #autonext-toggle, #hud-prev, #hud-next, #phase-num, #stage-step-pill:empty) {
+  display: none;
+}
+.short-illustration { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: var(--stage-paper); }
+.short-illustration svg { display: block; }
 .mod__chev { font-size: 11px; transition: transform 180ms ease; flex: none; }
 .mod:not(.is-open) .mod__chev { transform: rotate(-90deg); }
 .mod__body { overflow: hidden; max-height: 0; transition: max-height 240ms ease; }

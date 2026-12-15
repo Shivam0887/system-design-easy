@@ -479,6 +479,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   function filenameBase() {
     const ctx = getContext() || {};
     const topic = slug(ctx.lessonId || ctx.lessonTitle || 'lesson') || 'lesson';
+    if (ctx.stepNumber === null) return `sde-${topic}`;
     const step = Math.max(1, Number(ctx.stepNumber) || 1);
     return `sde-${topic}-step-${pad2(step)}`;
   }

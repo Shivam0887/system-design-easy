@@ -110,7 +110,7 @@ const pageTrip = {
 const technicalReference = {
   id: 'internet',
   title: 'How the Internet Works',
-  category: 'Core Networking',
+  category: 'Networking',
   summary:
     'Follow a web request from your browser to a server and back, then take a closer look at the networks and protocols along the way.',
   minutes: 8,
