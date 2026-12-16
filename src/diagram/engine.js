@@ -60,6 +60,7 @@ const LABEL_CLEAR = 7;
 const BASE_PKT_SPEED = 155;
 const KIND_SPEED_MULT = { heavy: 0.7, ping: 0.85, slow: 0.32 };
 const FLOOR_TYPES = new Set(['zone', 'ring']);
+const LIFT_TYPES = new Set(['block', 'device', 'db', 'house']);
 
 const ENTER_FROM = {
   crowd: { count: 0, lift: 26 },
@@ -769,8 +770,12 @@ export class Stage {
   setCam(cam) {
     this.cam = cam;
     const v = this.displayCam(cam);
-    this.svg.setAttribute('viewBox', `${rnd(v.x)} ${rnd(v.y)} ${rnd(v.w)} ${rnd(v.h)}`);
-    const scale = v.w / Math.max(1, this.host.clientWidth);
+    const viewBox = `${rnd(v.x)} ${rnd(v.y)} ${rnd(v.w)} ${rnd(v.h)}`;
+    const width = Math.max(1, this.host.clientWidth);
+    if (this.svg.getAttribute('viewBox') === viewBox && this.cameraWidth === width) return;
+    this.cameraWidth = width;
+    this.svg.setAttribute('viewBox', viewBox);
+    const scale = v.w / width;
     this.L.hud.setAttribute('transform', `translate(${rnd(v.x)} ${rnd(v.y)}) scale(${scale.toFixed(5)})`);
     const cx = v.x + v.w / 2;
     const cy = v.y + v.h / 2;
@@ -1168,10 +1173,42 @@ export class Stage {
       return;
     }
     const renderer = RENDERERS[rec.cur.type] || RENDERERS.block;
-    const rendered = renderer(rec.cur);
-    rec.el.innerHTML = recolorSvgForTheme(rendered.body || '');
-    rec.overEl.innerHTML = recolorSvgForTheme(rendered.over || '');
-    rec.poly = rendered.poly;
+    // These renderers put the ground shadow first. Keep the detailed SVG
+    // mounted during a lift and move the shadow, object and labels separately.
+    const lifting = LIFT_TYPES.has(rec.cur.type);
+    const lift = lifting ? rec.cur.lift || 0 : 0;
+    const rendered = renderer(lifting ? { ...rec.cur, lift: 0, opacity: 1 } : rec.cur);
+    const body = recolorSvgForTheme(rendered.body || '');
+    const over = recolorSvgForTheme(rendered.over || '');
+    if (rec.body !== body) {
+      rec.body = body;
+      rec.el.innerHTML = body;
+      if (lifting) {
+        const group = rec.el.firstElementChild;
+        const shadow = svgEl('g', { class: 'ent-shadow' });
+        shadow.append(group.firstElementChild);
+        rec.el.prepend(shadow);
+      }
+    }
+    if (rec.over !== over) {
+      rec.over = over;
+      rec.overEl.innerHTML = over;
+    }
+    if (lifting) {
+      const shadow = rec.el.firstElementChild;
+      shadow.setAttribute('transform', `translate(0 ${rec.cur.type === 'db' ? 0 : rnd(lift)})`);
+      shadow.setAttribute('opacity', rnd(1 - clamp01(lift / 140) * 0.85));
+      const up = `translate(0 ${rnd(-lift)})`;
+      rec.el.lastElementChild.setAttribute('transform', up);
+      rec.overEl.setAttribute('transform', up);
+      rec.el.setAttribute('opacity', rnd(rec.cur.opacity ?? 1));
+      rec.overEl.setAttribute('opacity', rnd(rec.cur.opacity ?? 1));
+    } else {
+      rec.el.removeAttribute('opacity');
+      rec.overEl.removeAttribute('opacity');
+      rec.overEl.removeAttribute('transform');
+    }
+    rec.poly = lift ? rendered.poly.map(([x, y]) => [x, y - lift]) : rendered.poly;
     rec.bounds = rendered.bounds;
   }
 
@@ -1233,14 +1270,20 @@ export class Stage {
       pts = clipPolyStart(pts, this.ents.get(s.from).poly, s.heads === 'both' ? LINK_CLIP_END : LINK_CLIP_START);
       if (s.to) pts = clipPolyEnd(pts, this.ents.get(s.to).poly, s.heads === 'none' ? LINK_CLIP_START : LINK_CLIP_END);
       link.pts = pts;
-      link.el.setAttribute('d', filletPath(pts, 9));
-      link.len = link.el.getTotalLength();
+      const path = filletPath(pts, 9);
+      if (path !== link.path) {
+        link.path = path;
+        link.el.setAttribute('d', path);
+        link.len = link.el.getTotalLength();
+      }
 
       const style = s.style || 'solid';
       const marker = style === 'off' ? 'url(#arrow-muted)' : 'url(#arrow)';
       const showHeads = link.draw > 0.97 && style !== 'beat' && style !== 'cut';
-      link.el.setAttribute('marker-end', showHeads && s.heads !== 'none' ? marker : '');
-      link.el.setAttribute('marker-start', showHeads && s.heads === 'both' ? marker : '');
+      const end = showHeads && s.heads !== 'none' ? marker : '';
+      const start = showHeads && s.heads === 'both' ? marker : '';
+      if (link.el.getAttribute('marker-end') !== end) link.el.setAttribute('marker-end', end);
+      if (link.el.getAttribute('marker-start') !== start) link.el.setAttribute('marker-start', start);
 
       if (link.draw < 1 && style === 'solid') {
         link.el.style.strokeDasharray = `${rnd(link.len)} ${rnd(link.len)}`;

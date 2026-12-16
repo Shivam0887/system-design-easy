@@ -40,7 +40,8 @@ Browser support: browsers do not expose rectangle selection before a screen shar
 - `src/lessons/` - declarative topic modules (`internet.js`, registered in `index.js`).
 - `src/main.js` - app shell, collapsible sidebar, creator visual studio controls, lecture notes drawer, clean recording mode, and sequential playback.
 - `src/recorder/recorder.js` - `getDisplayMedia` + `MediaRecorder` engine, external canvas/video-track attach, format/capability detection, bitrate presets, pause/resume, and teardown.
-- `src/recorder/reel-renderer.js` - high-resolution canvas compositor for Diagram only: full-frame SVG artwork rasterization (split into floor/packets/entities for frame-rate), optional studio watermark, theme palette, and `captureStream` pump.
+- `src/recorder/reel-renderer.js` - high-resolution canvas compositor for Diagram only. It caches the floor and artwork, applies the theme and watermark, and feeds `captureStream`.
+- `src/recorder/stage-sprites.js` reuses rendered shapes, shadows, and labels during lifts and fades. `src/recorder/stage-effects.js` draws links, packets, and effects directly from the live SVG geometry and styles.
 - `src/recorder/audio.js` - system/tab + microphone capture, Web Audio mixing, gain/mute, and level metering.
 - `src/recorder/regions.js` - normalized crop geometry and the `requestVideoFrameCallback` canvas cropper for Select area.
 - `src/recorder/recorder-ui.js` - recorder launcher, setup dialog, crop editor, recording HUD, countdown, and result/download view.
