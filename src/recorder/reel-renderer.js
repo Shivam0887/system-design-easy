@@ -1,10 +1,9 @@
 /*============================================================================
-  HIGH-RESOLUTION LESSON RENDERER
-  Composes the live lesson into a fixed video frame (1080 x 1920 for 9:16)
-  with broadcast-sized typography. The stage artwork stays vector-sharp and
-  captions are drawn directly into the canvas, so the recording never depends
-  on the browser window size, the screen-share source resolution, or the crop
-  tool.
+  HIGH-RESOLUTION DIAGRAM RENDERER
+  Renders the live lesson diagram into a fixed video frame (1080 x 1920 for
+  9:16) with no title, captions, or browser chrome. The stage artwork stays
+  vector-sharp, so the recording never depends on the browser window size, the
+  screen-share source resolution, or the crop tool.
 ============================================================================*/
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -19,19 +18,6 @@ export const OUTPUT_SIZES = {
 
 export function reelOutputSize(aspect = '16:9') {
   return OUTPUT_SIZES[aspect] || OUTPUT_SIZES['16:9'];
-}
-
-function parseScaleX(transform) {
-  if (!transform || transform === 'none') return 0;
-  const matrix = transform.match(/matrix\(([^)]+)\)/);
-  if (matrix) return clamp(Number.parseFloat(matrix[1].split(',')[0]) || 0, 0, 1);
-  const matrix3d = transform.match(/matrix3d\(([^)]+)\)/);
-  if (matrix3d) return clamp(Number.parseFloat(matrix3d[1].split(',')[0]) || 0, 0, 1);
-  const scaleX = transform.match(/scaleX\(([^)]+)\)/i);
-  if (scaleX) return clamp(Number.parseFloat(scaleX[1]) || 0, 0, 1);
-  const scale = transform.match(/scale\(([^)]+)\)/i);
-  if (scale) return clamp(Number.parseFloat(scale[1].split(',')[0]) || 0, 0, 1);
-  return 0;
 }
 
 function loadImage(url) {
@@ -68,12 +54,11 @@ function activeSvg(selector) {
 }
 
 export class ReelRenderer {
-  constructor({ width = 1080, height = 1920, fps = 30, category = '' } = {}) {
+  constructor({ width = 1080, height = 1920, fps = 30 } = {}) {
     this.width = Math.max(2, Math.round(width / 2) * 2);
     this.height = Math.max(2, Math.round(height / 2) * 2);
     this.fps = clamp(Number(fps) || 30, 12, 60);
     this.previewFps = 12;
-    this.category = String(category || '');
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'recorder-reel-canvas';
     this.canvas.width = this.width;
@@ -97,8 +82,6 @@ export class ReelRenderer {
     this.artBounds = null;
     this.stageCache = null;
     this.cssCache = { key: null, text: '' };
-    this.captionCache = null;
-    this.titleCache = null;
     this.layout = null;
     this.fontsReady = false;
   }
@@ -115,12 +98,6 @@ export class ReelRenderer {
     this.height = nextHeight;
     this.canvas.width = nextWidth;
     this.canvas.height = nextHeight;
-    this.titleCache = null;
-    this.captionCache = null;
-  }
-
-  setCategory(category) {
-    this.category = String(category || '');
   }
 
   ensureStream(fps) {
@@ -252,14 +229,8 @@ export class ReelRenderer {
 
     const rootStyle = getComputedStyle(root);
     const stage = document.getElementById('stage-viewport');
-    const caption = document.getElementById('stage-caption');
-    const progress = document.getElementById('stage-progress');
-    const fill = document.getElementById('progress-fill');
     const watermark = document.getElementById('stage-watermark');
     const stageStyle = stage ? getComputedStyle(stage) : null;
-    const captionStyle = caption ? getComputedStyle(caption) : null;
-    const fillStyle = fill ? getComputedStyle(fill) : null;
-    const progressStyle = progress ? getComputedStyle(progress) : null;
     const watermarkStyle = watermark ? getComputedStyle(watermark) : null;
     const fontFamily = rootStyle.getPropertyValue('--font-sans').trim() || 'Inter, sans-serif';
     const dark = key.endsWith('dark');
@@ -275,12 +246,6 @@ export class ReelRenderer {
       dark,
       fontFamily,
       paper: stageStyle?.backgroundColor || (dark ? '#101116' : '#faf3e9'),
-      ink: rootStyle.getPropertyValue('--ink').trim() || (dark ? '#f2f3f5' : '#1d1b18'),
-      muted: rootStyle.getPropertyValue('--muted-foreground').trim() || (dark ? '#9ba0ae' : '#6f6961'),
-      accent: fillStyle?.backgroundColor || rootStyle.getPropertyValue('--chart-1').trim() || '#d94b3d',
-      track: progressStyle?.backgroundColor || (dark ? '#2a2d35' : '#e6ddcf'),
-      card: captionStyle?.backgroundColor || (dark ? 'rgba(22,24,30,0.96)' : 'rgba(250,246,238,0.96)'),
-      cardBorder: dark ? 'rgba(255,255,255,0.14)' : 'rgba(60,45,30,0.16)',
       watermarkBg: watermarkStyle?.backgroundColor || (dark ? 'rgba(22,24,30,0.86)' : 'rgba(250,246,238,0.86)'),
       watermarkBorder: dark ? 'rgba(255,255,255,0.16)' : 'rgba(60,45,30,0.16)',
       watermarkInk: watermarkStyle?.color || (dark ? '#9ba0ae' : '#7a7065'),
@@ -289,226 +254,22 @@ export class ReelRenderer {
     return this.palette;
   }
 
-  readTitle() {
-    return (document.getElementById('stage-title')?.textContent || '').trim() || 'Lesson';
-  }
-
-  readCategory() {
-    const fromStage = (document.getElementById('stage-layer-pill')?.textContent || '').trim();
-    return fromStage || this.category.trim();
-  }
-
-  computeLayout(palette) {
+  // The diagram owns the whole frame: no title, caption card, or progress
+  // bar. Keep a safe broadcast margin around the artwork.
+  computeLayout() {
     const { width: W, height: H } = this;
     const base = Math.min(W, H);
-    const portrait = H >= W;
     const margin = Math.round(base * 0.078);
-    const eyebrowSize = Math.max(14, Math.round(base * 0.026));
-    const eyebrowBaseline = margin + Math.round(base * 0.048);
-    const titleText = this.readTitle();
-    const titleMax = W - margin * 2;
-    const titleKey = `${titleText}|${titleMax}|${palette.fontFamily}`;
-    let titleSize = Math.max(22, Math.round(base * 0.059));
-    let titleLines = [];
-    let titleLineHeight = titleSize * 1.08;
-
-    if (this.titleCache?.key === titleKey) {
-      titleSize = this.titleCache.size;
-      titleLines = this.titleCache.lines;
-      titleLineHeight = titleSize * 1.08;
-    } else {
-      const minTitle = Math.round(base * 0.045);
-      while (titleSize > minTitle) {
-        titleLines = this.wrapText(titleText, titleMax, `800 ${titleSize}px ${palette.fontFamily}`);
-        if (titleLines.length <= 3) break;
-        titleSize -= 2;
-      }
-      if (!titleLines.length) {
-        titleLines = this.wrapText(titleText, titleMax, `800 ${titleSize}px ${palette.fontFamily}`);
-      }
-      titleLineHeight = titleSize * 1.08;
-      this.titleCache = { key: titleKey, lines: titleLines, size: titleSize };
-    }
-
-    const titleTop = eyebrowBaseline + Math.round(titleSize * 1.15);
-    const headerBottom = titleTop + titleLines.length * titleLineHeight + Math.round(base * 0.02);
-
-    const phaseText = document.getElementById('phase-text');
-    const captionText = (phaseText?.textContent || '').trim();
-    const words = this.readCaptionWords(phaseText);
-    const cardWidth = W - margin * 2;
-    const padX = Math.round(base * 0.041);
-    const padTop = Math.round(base * 0.045);
-    const padBottom = Math.round(base * 0.052);
-    const maxCaptionLines = portrait ? 3 : 2;
-    let captionSize = Math.max(24, Math.round(base * 0.05));
-    let captionLines = [];
-    const captionKey = `${captionText}|${cardWidth}|${maxCaptionLines}|${palette.fontFamily}`;
-
-    if (captionText) {
-      if (this.captionCache?.key === captionKey && this.captionCache.lines) {
-        captionLines = this.captionCache.lines;
-        captionSize = this.captionCache.size;
-      } else {
-        const minSize = Math.max(20, Math.round(base * 0.034));
-        while (captionSize > minSize) {
-          const built = this.buildCaptionLines(words, cardWidth - padX * 2, captionSize, palette.fontFamily);
-          if (built.length <= maxCaptionLines) {
-            captionLines = built;
-            break;
-          }
-          captionSize -= 2;
-        }
-        if (!captionLines.length) {
-          captionLines = this.buildCaptionLines(words, cardWidth - padX * 2, captionSize, palette.fontFamily);
-        }
-        this.captionCache = { key: captionKey, lines: captionLines, size: captionSize };
-      }
-    }
-
-    const captionVisible = Boolean(captionText && captionLines.length);
-    const captionLineHeight = captionSize * 1.28;
-    const captionHeight = captionVisible
-      ? padTop + captionLines.length * captionLineHeight + padBottom
-      : 0;
-    const bottomMargin = portrait ? Math.round(H * 0.135) : Math.round(H * 0.1);
-    const cardY = H - bottomMargin - captionHeight;
-    const artTop = headerBottom + Math.round(base * 0.03);
-    const artBottom = Math.max(artTop + 40, cardY - Math.round(base * 0.04));
-
-    const current = new Set();
-    if (phaseText) {
-      [...phaseText.querySelectorAll('.caption-word')].forEach((span, index) => {
-        if (span.classList.contains('is-current')) current.add(index);
-      });
-    }
-
     this.layout = {
       margin,
-      eyebrowSize,
-      eyebrowBaseline,
-      titleSize,
-      titleLineHeight,
-      titleTop,
-      titleLines,
-      headerBottom,
-      captionVisible,
-      captionSize,
-      captionLineHeight,
-      captionLines,
-      current,
-      card: {
-        x: margin,
-        y: cardY,
-        w: cardWidth,
-        h: captionHeight,
-        padX,
-        padTop,
-        padBottom,
-        radius: Math.round(base * 0.028),
-      },
       art: {
         x: margin,
-        y: artTop,
+        y: margin,
         w: W - margin * 2,
-        h: artBottom - artTop,
+        h: H - margin * 2,
       },
-      bottomMargin,
     };
     return this.layout;
-  }
-
-  readCaptionWords(phaseText) {
-    if (!phaseText) return [];
-    const spans = [...phaseText.querySelectorAll('.caption-word')];
-    if (spans.length) {
-      return spans.map((span, index) => ({
-        text: span.textContent || '',
-        index,
-      }));
-    }
-    const text = (phaseText.textContent || '').trim();
-    return text ? text.split(/\s+/).map((word, index) => ({ text: word, index })) : [];
-  }
-
-  measure(text, font) {
-    this.ctx.font = font;
-    return this.ctx.measureText(text).width;
-  }
-
-  wrapText(text, maxWidth, font) {
-    const ctx = this.ctx;
-    ctx.font = font;
-    const words = String(text).split(/\s+/).filter(Boolean);
-    const lines = [];
-    let line = '';
-    let width = 0;
-    const space = ctx.measureText(' ').width;
-    for (const word of words) {
-      const wordWidth = ctx.measureText(word).width;
-      if (line && width + space + wordWidth > maxWidth) {
-        lines.push(line);
-        line = word;
-        width = wordWidth;
-      } else {
-        line = line ? `${line} ${word}` : word;
-        width = line ? width + space + wordWidth : wordWidth;
-      }
-    }
-    if (line) lines.push(line);
-    return lines;
-  }
-
-  buildCaptionLines(words, maxWidth, size, fontFamily) {
-    const ctx = this.ctx;
-    const font = `600 ${size}px ${fontFamily}`;
-    ctx.font = font;
-    const space = ctx.measureText(' ').width;
-    const lines = [];
-    let line = [];
-    let width = 0;
-    const pushLine = () => {
-      if (line.length) {
-        lines.push({ words: line, width });
-        line = [];
-        width = 0;
-      }
-    };
-    for (const word of words) {
-      let text = word.text;
-      let wordWidth = ctx.measureText(text).width;
-      if (wordWidth > maxWidth) {
-        // Long unbroken tokens (URLs, IDs) are split by character so they
-        // never spill outside the caption card.
-        if (line.length) pushLine();
-        let chunk = '';
-        for (const char of text) {
-          const next = chunk + char;
-          if (chunk && ctx.measureText(next).width > maxWidth) {
-            lines.push({
-              words: [{ ...word, text: chunk, width: ctx.measureText(chunk).width, x: 0 }],
-              width: ctx.measureText(chunk).width,
-            });
-            chunk = char;
-          } else {
-            chunk = next;
-          }
-        }
-        if (chunk) {
-          text = chunk;
-          wordWidth = ctx.measureText(text).width;
-          line = [{ ...word, text, width: wordWidth, x: 0 }];
-          width = wordWidth;
-        }
-        continue;
-      }
-      if (line.length && width + space + wordWidth > maxWidth) pushLine();
-      if (line.length) width += space;
-      line.push({ ...word, text, width: wordWidth, x: width });
-      width += wordWidth;
-    }
-    pushLine();
-    return lines;
   }
 
   async render() {
@@ -522,47 +283,15 @@ export class ReelRenderer {
       }
       this.fontsReady = true;
     }
-    const layout = this.computeLayout(palette);
+    const layout = this.computeLayout();
 
     ctx.save();
     ctx.fillStyle = palette.paper;
     ctx.fillRect(0, 0, this.width, this.height);
     ctx.restore();
 
-    this.drawHeader(palette, layout);
     await this.drawArt(palette, layout);
-    this.drawCaption(palette, layout);
     this.drawWatermark(palette, layout);
-  }
-
-  drawHeader(palette, layout) {
-    const ctx = this.ctx;
-    const category = this.readCategory();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    if (category) {
-      ctx.save();
-      ctx.fillStyle = palette.accent;
-      const tickWidth = Math.round(layout.eyebrowSize * 0.9);
-      const tickY = layout.eyebrowBaseline - Math.round(layout.eyebrowSize * 0.72);
-      roundRect(ctx, layout.margin, tickY, tickWidth, Math.max(3, Math.round(layout.eyebrowSize * 0.14)), 2);
-      ctx.fill();
-      ctx.fillStyle = palette.muted;
-      ctx.font = `800 ${layout.eyebrowSize}px ${palette.fontFamily}`;
-      ctx.letterSpacing = `${Math.round(layout.eyebrowSize * 0.18)}px`;
-      ctx.fillText(category.toUpperCase(), layout.margin + tickWidth + Math.round(layout.eyebrowSize * 0.55), layout.eyebrowBaseline);
-      ctx.restore();
-    }
-    ctx.save();
-    ctx.fillStyle = palette.ink;
-    ctx.font = `800 ${layout.titleSize}px ${palette.fontFamily}`;
-    ctx.textBaseline = 'alphabetic';
-    let y = layout.titleTop;
-    for (const line of layout.titleLines) {
-      ctx.fillText(line, layout.margin, y);
-      y += layout.titleLineHeight;
-    }
-    ctx.restore();
   }
 
   artworkSvg() {
@@ -819,80 +548,6 @@ export class ReelRenderer {
   drawStagePart(name, box) {
     const image = this.stageCache?.[name]?.image;
     if (image) this.ctx.drawImage(image, box.x, box.y, box.w, box.h);
-  }
-
-  drawCaption(palette, layout) {
-    if (!layout.captionVisible || !layout.card.h) return;
-    const ctx = this.ctx;
-    const { card, captionSize, captionLineHeight, captionLines } = layout;
-    const radius = card.radius;
-
-    ctx.save();
-    ctx.shadowColor = palette.dark ? 'rgba(0,0,0,0.45)' : 'rgba(60,45,30,0.12)';
-    ctx.shadowBlur = Math.round(layout.margin * 0.3);
-    ctx.shadowOffsetY = Math.round(layout.margin * 0.09);
-    roundRect(ctx, card.x, card.y, card.w, card.h, radius);
-    ctx.fillStyle = palette.card;
-    ctx.fill();
-    ctx.restore();
-
-    roundRect(ctx, card.x, card.y, card.w, card.h, radius);
-    ctx.strokeStyle = palette.cardBorder;
-    ctx.lineWidth = Math.max(1, Math.round(Math.min(this.width, this.height) * 0.0018));
-    ctx.stroke();
-
-    const textX = card.x + card.padX;
-    const contentTop = card.y + card.padTop;
-    const contentHeight = card.h - card.padTop - card.padBottom;
-    const blockHeight = captionLines.length * captionLineHeight;
-    let baseline = contentTop + (contentHeight - blockHeight) / 2 + captionSize * 0.8;
-    const font = `600 ${captionSize}px ${palette.fontFamily}`;
-    const space = this.measure(' ', font);
-    ctx.font = font;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-
-    for (const line of captionLines) {
-      let x = textX;
-      for (const word of line.words) {
-        const current = layout.current.has(word.index);
-        ctx.fillStyle = current ? palette.accent : palette.ink;
-        ctx.fillText(word.text, x, baseline);
-        if (current) {
-          ctx.save();
-          ctx.globalAlpha = 0.85;
-          ctx.fillStyle = palette.accent;
-          roundRect(ctx, x - 2, baseline + Math.round(captionSize * 0.16), word.width + 4, Math.max(3, Math.round(captionSize * 0.07)), 2);
-          ctx.fill();
-          ctx.restore();
-        }
-        x += word.width + space;
-      }
-      baseline += captionLineHeight;
-    }
-
-    this.drawProgress(palette, layout, textX, card.w - card.padX * 2);
-  }
-
-  drawProgress(palette, layout, x, width) {
-    const progress = document.getElementById('stage-progress');
-    if (progress?.classList.contains('is-hidden')) return;
-    const fill = document.getElementById('progress-fill');
-    // The inline transform keeps updating even when the stage caption (which
-    // contains the progress bar) is hidden via the Studio's caption position.
-    // Computed style reports "none" in that case, so prefer the inline value.
-    const ratio = parseScaleX(fill ? fill.style.transform || getComputedStyle(fill).transform : 'none');
-    const { card } = layout;
-    const barHeight = Math.max(4, Math.round(Math.min(this.width, this.height) * 0.0055));
-    const y = card.y + card.h - card.padBottom + Math.round(card.padBottom * 0.3);
-    roundRect(this.ctx, x, y, width, barHeight, barHeight / 2);
-    this.ctx.fillStyle = palette.track;
-    this.ctx.fill();
-    if (ratio > 0) {
-      roundRect(this.ctx, x, y, Math.max(barHeight * 2, width * ratio), barHeight, barHeight / 2);
-      this.ctx.fillStyle = palette.accent;
-      this.ctx.fill();
-    }
   }
 
   drawWatermark(palette, layout) {

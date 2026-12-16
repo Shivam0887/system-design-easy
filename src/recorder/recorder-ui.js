@@ -32,11 +32,10 @@ const DEFAULTS = {
   cropAspect: 'match',
 };
 
-const MODES = new Set(['reel', 'stage', 'custom', 'full']);
-const MODE_LABELS = { reel: 'Lesson reel', stage: 'Diagram only', custom: 'Select area', full: 'Whole screen' };
+const MODES = new Set(['reel', 'custom', 'full']);
+const MODE_LABELS = { reel: 'Diagram only', custom: 'Select area', full: 'Whole screen' };
 const MODE_TITLES = {
-  reel: 'Renders a composed 1080p lesson video with the title, artwork, and large captions. No screen sharing required.',
-  stage: 'Records only the lesson diagram. In the browser picker, choose This Tab.',
+  reel: 'Records a high-resolution, full-frame version of the lesson diagram with no title or captions. No screen sharing required.',
   custom: 'Share any screen, window, or tab, then draw a frame over the diagram.',
   full: 'Records the whole screen, window, or tab you share.',
 };
@@ -57,6 +56,9 @@ function loadSettings() {
     const base = saved.version === DEFAULTS.version
       ? saved
       : { ...saved, mode: DEFAULTS.mode, quality: DEFAULTS.quality };
+    // The old crop-based "Diagram only" mode is gone; its canvas-based
+    // replacement reuses the same mode key.
+    if (base.mode === 'stage') base.mode = 'reel';
     const settings = { ...DEFAULTS };
     if (MODES.has(base.mode)) settings.mode = base.mode;
     if (FPS_VALUES.has(Number(base.fps))) settings.fps = Number(base.fps);
@@ -117,8 +119,7 @@ function slug(value) {
 
 function normalizeMode(mode, support) {
   if (!MODES.has(mode)) return 'reel';
-  if (mode === 'reel' && !support.canvasStream) return support.cropTarget ? 'stage' : 'custom';
-  if (mode === 'stage' && !support.cropTarget) return 'custom';
+  if (mode === 'reel' && !support.canvasStream) return 'custom';
   return mode;
 }
 
@@ -186,9 +187,8 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
             <h3>Source</h3>
             <span class="recorder-muted" id="recorder-source-state">No source selected</span>
           </div>
-          <div class="recorder-pills recorder-pills--4" id="recorder-mode-pills">
-            <button class="recorder-chip" type="button" data-rec-mode="reel">Lesson reel</button>
-            <button class="recorder-chip" type="button" data-rec-mode="stage">Diagram only</button>
+          <div class="recorder-pills recorder-pills--3" id="recorder-mode-pills">
+            <button class="recorder-chip" type="button" data-rec-mode="reel">Diagram only</button>
             <button class="recorder-chip" type="button" data-rec-mode="custom">Select area</button>
             <button class="recorder-chip" type="button" data-rec-mode="full">Whole screen</button>
           </div>
@@ -331,12 +331,11 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         <details class="recorder-help">
           <summary>Capture tips &amp; browser support</summary>
           <ul>
-            <li><b>Lesson reel</b> renders the lesson at 1080×1920 with a large title, sharp vector artwork and captions added in the video itself. No screen-sharing picker. Best for Shorts and Reels.</li>
-            <li><b>Diagram only</b> records just the animated lesson frame. In the browser picker choose <b>This Tab</b>. Chrome/Edge only. Sharing a screen or window switches to <b>Select area</b> and keeps Start disabled until you draw a frame.</li>
+            <li><b>Diagram only</b> renders the animated lesson artwork at 1080p with no title, captions, or browser chrome. No screen-sharing picker. Best for Shorts and Reels.</li>
             <li><b>Select area</b> works with any screen, window, or tab. After sharing, drag a frame over the diagram — only that area is recorded. You can also drag on empty preview space to draw a new frame.</li>
             <li><b>Fit to diagram</b> snaps the frame to this tab's lesson stage when you shared this tab. Keep the page still while recording a manual area; a scroll would move the diagram out of frame.</li>
-            <li>In <b>Select area</b> and <b>Whole screen</b>, the floating recording controls are part of the captured pixels if they overlap the frame. <b>Lesson reel</b> and <b>Diagram only</b> crop them out.</li>
-            <li><b>System audio</b> is supported by Chrome/Edge when you share an Entire Screen and enable <b>Share system audio</b> in the picker. Tab audio works when sharing a tab. Lesson reel records narration from the microphone only.</li>
+            <li>In <b>Select area</b> and <b>Whole screen</b>, the floating recording controls are part of the captured pixels if they overlap the frame. <b>Diagram only</b> excludes them.</li>
+            <li><b>System audio</b> is supported by Chrome/Edge when you share an Entire Screen and enable <b>Share system audio</b> in the picker. Tab audio works when sharing a tab. Diagram only records narration from the microphone only.</li>
             <li>macOS browsers usually cannot capture desktop system audio directly. Use a mic, tab audio, or a virtual audio device.</li>
             <li>Screen capture needs <b>localhost or HTTPS</b>. Recordings stay on this device.</li>
           </ul>
@@ -510,7 +509,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       }
     }
     const size = reelOutputSize(aspect);
-    return { width: size.width, height: size.height, aspect, category: ctx.category || '' };
+    return { width: size.width, height: size.height, aspect };
   }
 
   function ensureReel() {
@@ -521,11 +520,9 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         width: info.width,
         height: info.height,
         fps: Math.min(30, settings.fps),
-        category: info.category,
       });
     } else {
       state.reel.setSize(info.width, info.height);
-      state.reel.setCategory(info.category);
       if (!engine.isRecording) state.reel.fps = Math.min(30, settings.fps);
     }
     const mount = $('recorder-reel-mount');
@@ -554,7 +551,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     preview.style.aspectRatio = '16 / 9';
     $('recorder-preview-empty').hidden = true;
     $('recorder-preview-tag').hidden = false;
-    $('recorder-preview-tag').textContent = `Lesson reel · ${info.width}×${info.height}`;
+    $('recorder-preview-tag').textContent = `Diagram only · ${info.width}×${info.height}`;
     if (!engine.isRecording) {
       if (!reel.running) reel.start({ capture: false });
       else reel.setCapture(false);
@@ -628,17 +625,14 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
 
   function supportsMode(mode) {
     if (mode === 'reel') return support.canvasStream && support.mediaRecorder;
-    if (mode === 'stage') return support.cropTarget;
     return true;
   }
 
   function updateSupportUI() {
-    $('recorder-support').textContent = support.canvasStream ? 'HD reel' : support.cropTarget ? 'Chromium' : 'Desktop';
+    $('recorder-support').textContent = support.canvasStream ? 'HD diagram' : 'Desktop';
     $('recorder-support').title = support.canvasStream
       ? 'Renders a sharp, high-resolution lesson video directly in the browser.'
-      : support.cropTarget
-        ? 'Automatic diagram cropping is available.'
-        : 'Automatic diagram cropping is unavailable; use Select area.';
+      : 'Uses the browser screen-share picker; recording resolution follows the shared source.';
     if (!support.secure) {
       setStatus('Screen capture requires localhost or HTTPS.', true);
     } else if (!support.mediaRecorder) {
@@ -651,8 +645,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   }
 
   const MODE_HINTS = {
-    reel: 'Renders the lesson at 1080×1920 with a large title, sharp vector artwork and captions added in the video itself. No picker or window-size limits. Records at up to 30 fps.',
-    stage: 'Records just the lesson diagram. In the browser picker, choose This Tab. Sharing a screen or window will switch to Select area.',
+    reel: 'Renders the lesson diagram at 1080×1920 with sharp vector artwork. No title, captions, picker, or window-size limits. Records at up to 30 fps.',
     custom: 'Share any screen, window, or tab, then drag a frame over the diagram. Only the framed area is recorded.',
     full: 'Records the complete screen, window, or tab you share.',
   };
@@ -663,9 +656,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       btn.classList.toggle('is-active', mode === settings.mode);
       btn.disabled = !supportsMode(mode) || state.busy || engine.isRecording;
       btn.title = !supportsMode(mode)
-        ? mode === 'reel'
-          ? 'Lesson reel needs canvas recording support (Chrome, Edge, or Safari 16+).'
-          : 'Diagram only needs Chrome or Edge; use Select area instead.'
+        ? 'Diagram only needs canvas recording support (Chrome, Edge, or Safari 16+).'
         : MODE_TITLES[mode] || '';
     });
     $('recorder-mode-hint').textContent = MODE_HINTS[settings.mode] || MODE_HINTS.reel;
@@ -674,7 +665,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     document.querySelectorAll('[data-rec-fps]').forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.recFps) === settings.fps);
       btn.disabled = state.busy;
-      btn.title = isReelMode() && Number(btn.dataset.recFps) > 30 ? 'Lesson reel records at up to 30 fps.' : '';
+      btn.title = isReelMode() && Number(btn.dataset.recFps) > 30 ? 'Diagram only records at up to 30 fps.' : '';
     });
     document.querySelectorAll('[data-rec-quality]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.recQuality === settings.quality);
@@ -742,7 +733,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   function updateSystemNote() {
     const el = $('recorder-system-note');
     if (isReelMode()) {
-      el.textContent = 'Lesson reel records narration from the microphone only. Tab and system audio need a screen-share capture mode.';
+      el.textContent = 'Diagram only records narration from the microphone only. Tab and system audio need a screen-share capture mode.';
       return;
     }
     if (!support.display) {
@@ -769,10 +760,10 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       return;
     }
     if (isReelMode()) {
-      el.textContent = `${state.previewW}×${state.previewH} · Lesson reel`;
+      el.textContent = `${state.previewW}×${state.previewH} · Diagram only`;
       return;
     }
-    const crop = engine.cropped ? ' · auto-cropped' : settings.mode === 'custom' ? ' · select area' : '';
+    const crop = settings.mode === 'custom' ? ' · select area' : '';
     el.textContent = `${state.previewW}×${state.previewH} · ${surfaceLabel(state.displaySurface)}${crop}`;
     $('recorder-pick').textContent = 'Change source';
   }
@@ -784,16 +775,14 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     $('recorder-crop-fit').hidden = !active || state.displaySurface !== 'browser';
     if (isReelMode()) {
       $('recorder-preview-tag').hidden = !state.reelActive;
-      if (state.reelActive) $('recorder-preview-tag').textContent = `Lesson reel · ${state.previewW}×${state.previewH}`;
+      if (state.reelActive) $('recorder-preview-tag').textContent = `Diagram only · ${state.previewW}×${state.previewH}`;
       return;
     }
     $('recorder-preview-tag').hidden = !state.sourceReady;
     if (state.sourceReady) {
-      $('recorder-preview-tag').textContent = engine.cropped
-        ? 'Diagram crop'
-        : active
-          ? 'Select area'
-          : surfaceLabel(state.displaySurface);
+      $('recorder-preview-tag').textContent = active
+        ? 'Select area'
+        : surfaceLabel(state.displaySurface);
     }
   }
 
@@ -990,23 +979,6 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     clearPreview();
   }
 
-  function stageFallbackMessage(info) {
-    if (info.cropIssue === 'not-tab') {
-      return 'You shared a screen or window, so Diagram only can’t isolate the lesson. Drag a frame over the diagram — only that area will be recorded.';
-    }
-    return 'Automatic diagram cropping wasn’t available for this share. Drag a frame over the diagram — only that area will be recorded.';
-  }
-
-  function shareMatchesPage(info) {
-    if (info.displaySurface !== 'browser') return false;
-    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
-    const width = Number(info.width) || state.previewW;
-    const height = Number(info.height) || state.previewH;
-    if (!viewportWidth || !viewportHeight || !width || !height) return false;
-    return Math.abs(viewportWidth / viewportHeight - width / height) <= 0.04;
-  }
-
   async function chooseSource() {
     if (state.busy || engine.isRecording) return;
     if (isReelMode()) {
@@ -1017,23 +989,16 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       setStatus('Screen capture is not supported in this browser.', true);
       return;
     }
-    if (settings.mode === 'stage' && !support.cropTarget) {
-      settings.mode = 'custom';
-      saveSettings(settings);
-      applySettingsUI();
-    }
     state.busy = true;
     state.cropRegion = null;
     clearPreview();
     updateControls();
     setStatus('Waiting for the browser source picker…');
     try {
-      const requestedMode = settings.mode;
       const info = await engine.acquire({
-        mode: requestedMode,
+        mode: settings.mode,
         includeSystemAudio: settings.systemAudio,
         fps: settings.fps,
-        stageElement: document.getElementById('stage-viewport'),
       });
       if (!state.open) {
         engine.releaseAll();
@@ -1043,36 +1008,12 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       state.displaySurface = info.displaySurface;
       state.hasSystemAudio = info.hasSystemAudio;
       state.cropRegion = null;
-
-      // If the auto diagram crop could not run (usually because a screen or
-      // window was shared), switch to area selection instead of silently
-      // recording the whole surface. A tab share that matches this page's
-      // aspect can be fitted to the diagram automatically.
-      const stageFallback = requestedMode === 'stage' && !info.cropped;
-      if (stageFallback) {
-        settings.mode = 'custom';
-        saveSettings(settings);
-        state.cropRegion = shareMatchesPage(info) ? stageRegion() : null;
-        state.needsSelection = true;
-      } else {
-        state.needsSelection = false;
-      }
+      state.needsSelection = false;
       state.acquiredMode = settings.mode;
 
       attachPreview(info.stream);
 
-      if (stageFallback) {
-        if (state.cropRegion) {
-          showSourceWarning(
-            'Automatic diagram cropping wasn’t available, so the frame was fitted to this tab’s diagram. Adjust it if needed.',
-            'info',
-          );
-          setStatus('Source ready — adjust the frame or start recording.');
-        } else {
-          showSourceWarning(stageFallbackMessage(info), 'info');
-          setStatus('Source ready — drag a frame over the diagram.');
-        }
-      } else if (info.warning) {
+      if (info.warning) {
         showSourceWarning(info.warning);
         setStatus('Source ready with a fallback.');
       } else {
@@ -1454,7 +1395,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     if (!captureBlocked) {
       setStatus(
         isReelMode()
-          ? 'Lesson reel ready — start when you are.'
+          ? 'Diagram only ready — start when you are.'
           : state.sourceReady
             ? 'Source ready.'
             : 'Choose a source, then start recording.',
@@ -1500,7 +1441,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     showSetupOrResult();
     applySettingsUI();
     updateControls();
-    setStatus(isReelMode() ? 'Lesson reel ready — start when you are.' : 'Choose a source, then start recording.');
+    setStatus(isReelMode() ? 'Diagram only ready — start when you are.' : 'Choose a source, then start recording.');
     startMeters();
     dialog.focus();
   }
@@ -1582,12 +1523,12 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     const reelMode = isReelMode();
     if (reelMode) {
       if (!support.canvasStream || !support.mediaRecorder) {
-        setStatus('Lesson reel recording is not supported in this browser.', true);
+        setStatus('Diagram recording is not supported in this browser.', true);
         return;
       }
       if (!state.reelActive) activateReel();
       if (!state.reelActive) {
-        setStatus('The lesson reel could not start. Try closing and reopening the recorder.', true);
+        setStatus('The diagram recording could not start. Try closing and reopening the recorder.', true);
         return;
       }
     } else {
@@ -1643,14 +1584,13 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
       reel = ensureReel();
       const info = reelInfo();
       reel.setSize(info.width, info.height);
-      reel.setCategory(info.category);
       reelFps = Math.min(30, settings.fps);
       try {
         // Draw a complete first frame and attach the canvas track before the
         // countdown, so the encoder starts with a valid high-resolution frame.
         await reel.render();
         const track = reel.ensureStream(reelFps);
-        if (!track) throw new Error('The lesson reel could not create a video track.');
+        if (!track) throw new Error('The diagram recording could not create a video track.');
         engine.attachVideoTrack(track, { width: reel.width, height: reel.height });
         state.sourceReady = true;
         state.acquiredMode = 'reel';
@@ -1663,8 +1603,8 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         resumeLesson();
         state.busy = false;
         restoreOverlay();
-        setStatus(error?.message || 'Could not start the lesson reel.', true);
-        showToast(error?.message || 'Could not start the lesson reel.', 'error');
+        setStatus(error?.message || 'Could not start the diagram recording.', true);
+        showToast(error?.message || 'Could not start the diagram recording.', 'error');
         startMeters();
         updateControls();
         dialog.focus();
@@ -1844,7 +1784,7 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
     saveSettings(settings);
     if (previousMode === 'reel') deactivateReel();
     resetAcquiredSource();
-    setStatus(mode === 'reel' ? 'Lesson reel ready — start when you are.' : `${MODE_LABELS[mode]} selected. Choose a source.`);
+    setStatus(mode === 'reel' ? 'Diagram only ready — start when you are.' : `${MODE_LABELS[mode]} selected. Choose a source.`);
     applySettingsUI();
   });
 
@@ -2022,10 +1962,6 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   refreshMicDevices();
   applySettingsUI();
   updateSupportUI();
-  if (settings.mode === 'stage' && !support.cropTarget) {
-    settings.mode = 'custom';
-    saveSettings(settings);
-  }
 
   return {
     open: showDialog,

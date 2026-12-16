@@ -242,9 +242,6 @@
 .recorder-pills--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.recorder-pills--4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .recorder-chip {
   height: 28px;
   padding: 0 7px;
@@ -877,12 +874,6 @@
   }
   .recorder-result__video {
     max-height: 34vh;
-  }
-}
-
-@media (width <= 560px) {
-  .recorder-pills--4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

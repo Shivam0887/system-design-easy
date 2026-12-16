@@ -1,7 +1,7 @@
 /*============================================================================
   SCREEN RECORDER - Capture engine
-  getDisplayMedia + MediaRecorder pipeline with optional CropTarget stage
-  cropping, microphone/system audio mixing, pause/resume, and clean teardown.
+  getDisplayMedia + MediaRecorder pipeline with microphone/system audio
+  mixing, pause/resume, and clean teardown.
 ============================================================================*/
 
 import { AudioMixer } from './audio.js';
@@ -123,7 +123,6 @@ export function getRecorderSupport() {
     display: typeof devices?.getDisplayMedia === 'function',
     mic: typeof devices?.getUserMedia === 'function',
     mediaRecorder: canUseMediaRecorder(),
-    cropTarget: typeof window.CropTarget === 'function',
     canvasStream: typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function',
     fileSave: typeof window.showSaveFilePicker === 'function',
     formats: getFormatOptions(),
@@ -160,12 +159,9 @@ export class ScreenRecorder {
     this.state = 'idle';
     this.mode = 'full';
     this.warning = '';
-    this.cropIssue = '';
     this.displayStream = null;
     this.videoTrack = null;
     this.displaySurface = null;
-    this.cropped = false;
-    this.stageElement = null;
     this.recordingStream = null;
     this.mediaRecorder = null;
     this.cropper = null;
@@ -205,7 +201,6 @@ export class ScreenRecorder {
       formatLabel: this.settings?.format?.label || '',
       width: this.settings?.width || 0,
       height: this.settings?.height || 0,
-      cropped: this.cropped,
       displaySurface: this.displaySurface,
       warning: this.warning,
       audio: this.audio.getStatus(),
@@ -218,7 +213,7 @@ export class ScreenRecorder {
     this.emit(extra);
   }
 
-  async acquire({ mode = 'full', includeSystemAudio = true, fps = 30, stageElement = null } = {}) {
+  async acquire({ mode = 'full', includeSystemAudio = true, fps = 30 } = {}) {
     if (this.isRecording) throw new Error('Stop the current recording before choosing a new source.');
     const devices = navigator.mediaDevices;
     if (!window.isSecureContext) {
@@ -230,7 +225,6 @@ export class ScreenRecorder {
 
     this.releaseDisplay();
     this.warning = '';
-    this.cropIssue = '';
     this.lastResult = null;
     this.endReason = '';
     this.setState('acquiring');
@@ -242,7 +236,6 @@ export class ScreenRecorder {
           frameRate: { ideal: fps, max: fps },
         },
         audio: Boolean(includeSystemAudio),
-        preferCurrentTab: mode === 'stage',
         selfBrowserSurface: 'include',
         systemAudio: includeSystemAudio ? 'include' : 'exclude',
         surfaceSwitching: 'exclude',
@@ -262,9 +255,7 @@ export class ScreenRecorder {
       this.displayStream = stream;
       this.videoTrack = videoTrack;
       this.mode = mode;
-      this.stageElement = stageElement;
       this.displaySurface = videoTrack.getSettings?.().displaySurface || 'unknown';
-      this.cropped = false;
       try {
         videoTrack.contentHint = 'detail';
       } catch {
@@ -281,40 +272,16 @@ export class ScreenRecorder {
       const systemTrack = includeSystemAudio ? stream.getAudioTracks()[0] : null;
       this.audio.setSystemTrack(systemTrack || null);
 
-      if (mode === 'stage') {
-        if (typeof window.CropTarget !== 'function') {
-          this.cropIssue = 'unsupported';
-          this.warning = 'Automatic diagram cropping needs Chrome or Edge.';
-        } else if (this.displaySurface !== 'browser') {
-          this.cropIssue = 'not-tab';
-          this.warning = 'Automatic diagram cropping needs a tab share.';
-        } else if (!stageElement) {
-          this.cropIssue = 'no-stage';
-          this.warning = 'The lesson stage is not available.';
-        } else {
-          try {
-            const target = await window.CropTarget.fromElement(stageElement);
-            await videoTrack.cropTo(target);
-            this.cropped = true;
-          } catch {
-            this.cropIssue = 'crop-failed';
-            this.warning = 'The lesson stage could not be cropped automatically.';
-          }
-        }
-      }
-
       const settings = videoTrack.getSettings?.() || {};
       this.setState('ready');
       return {
         stream,
         videoTrack,
         displaySurface: this.displaySurface,
-        cropped: this.cropped,
         hasSystemAudio: Boolean(systemTrack),
         width: Number(settings.width) || 0,
         height: Number(settings.height) || 0,
         warning: this.warning,
-        cropIssue: this.cropIssue,
       };
     } catch (error) {
       stream?.getTracks().forEach((track) => track.stop());
@@ -342,9 +309,7 @@ export class ScreenRecorder {
     this.mode = 'reel';
     this.videoTrack = track;
     this.displaySurface = 'canvas';
-    this.cropped = false;
     this.warning = '';
-    this.cropIssue = '';
     try {
       track.contentHint = 'detail';
     } catch {
@@ -354,7 +319,6 @@ export class ScreenRecorder {
     return {
       videoTrack: track,
       displaySurface: 'canvas',
-      cropped: false,
       hasSystemAudio: false,
       width: Number(width) || 0,
       height: Number(height) || 0,
@@ -692,9 +656,7 @@ export class ScreenRecorder {
       });
       this.displayStream = null;
     }
-    this.cropped = false;
     this.displaySurface = null;
-    this.cropIssue = '';
   }
 
   releaseAll() {

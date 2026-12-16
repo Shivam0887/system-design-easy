@@ -1492,7 +1492,6 @@ mountRecorder({
   getContext: () => ({
     lessonId: currentLesson.id,
     lessonTitle: currentLesson.title,
-    category: currentLesson.steps[step]?.layer || currentLesson.category || '',
     stepNumber: isSingleTake() ? null : step + 1,
     aspect: stageAspect(),
     isLessonPlaying: () => Boolean(activeDiagram?.isPlaying() && !activeDiagram.isCompleted()),
