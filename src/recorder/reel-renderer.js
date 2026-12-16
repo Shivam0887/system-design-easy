@@ -23,7 +23,15 @@ export function reelOutputSize(aspect = '16:9') {
 function loadImage(url) {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    image.onload = () => resolve(image);
+    image.onload = () => {
+      // Resolve only after the raster is decoded, so drawImage() never blocks
+      // the render loop on an SVG that has loaded but is not paint-ready.
+      if (typeof image.decode !== 'function') {
+        resolve(image);
+        return;
+      }
+      image.decode().then(() => resolve(image), () => resolve(image));
+    };
     image.onerror = () => reject(new Error('The lesson artwork could not be rasterized.'));
     image.src = url;
   });
@@ -58,7 +66,7 @@ export class ReelRenderer {
     this.width = Math.max(2, Math.round(width / 2) * 2);
     this.height = Math.max(2, Math.round(height / 2) * 2);
     this.fps = clamp(Number(fps) || 30, 12, 60);
-    this.previewFps = 12;
+    this.previewFps = 24;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'recorder-reel-canvas';
     this.canvas.width = this.width;
@@ -81,6 +89,8 @@ export class ReelRenderer {
     this.svgLoading = false;
     this.artBounds = null;
     this.stageCache = null;
+    this.illustrationCache = null;
+    this.pendingIllustration = null;
     this.cssCache = { key: null, text: '' };
     this.layout = null;
     this.fontsReady = false;
@@ -104,12 +114,12 @@ export class ReelRenderer {
     const rate = clamp(Number(fps) || this.fps, 12, 60);
     if (this.videoReady && this.videoRate === rate) return this.videoTrack;
     if (this.stream) this.stream.getTracks().forEach((track) => track.stop());
-    // Use `rate` as the capture ceiling so the encoded timeline stays at the
-    // target cadence. Ask for headroom above the target so Chrome can deliver
-    // as many frames as the machine produces. The setTimeout pump keeps the
-    // canvas redrawn as fast as render allows, so there is always a fresh
-    // frame for captureStream() to sample.
-    this.stream = this.canvas.captureStream(Math.max(rate * 2, 60));
+    // Automatic canvas capture emits a frame on every paint, using the real
+    // paint times for media timestamps. requestFrame() looked deterministic
+    // but Chrome duplicated frames when the canvas had not been repainted and
+    // produced long gaps around encoder start-up. Painting the canvas at a
+    // steady cadence gives the encoder an even 30 fps timeline.
+    this.stream = this.canvas.captureStream(rate);
     this.videoRate = rate;
     this.videoTrack = this.stream.getVideoTracks()[0] || null;
     if (this.videoTrack) this.videoTrack.contentHint = 'detail';
@@ -143,6 +153,12 @@ export class ReelRenderer {
       this.queueFrame();
     }
   }
+
+  // MediaRecorder owns the pause/resume timeline; the renderer keeps painting
+  // so the live preview and the next encoded frame stay current.
+  pauseFrames() {}
+
+  resumeFrames() {}
 
   stop() {
     this.running = false;
@@ -220,6 +236,15 @@ export class ReelRenderer {
         if (this.nextFrameAt < after - frameMs) this.nextFrameAt = after;
         this.queueFrame();
       });
+  }
+
+  // A decoded SVG is the only thing that can advance the picture. Pull the
+  // next render forward so the loop isn't idle for up to a full frame budget
+  // after the image is ready.
+  wakeRender() {
+    if (!this.running || this.rendering || !this.timer) return;
+    this.nextFrameAt = 0;
+    this.queueFrame();
   }
 
   updatePalette() {
@@ -304,6 +329,13 @@ export class ReelRenderer {
     return null;
   }
 
+  stageSceneKey(svg) {
+    return [...svg.querySelectorAll(':scope > .layer-ents > .ent')]
+      .map((el) => el.getAttribute('data-id') || '')
+      .sort()
+      .join('|');
+  }
+
   // The diagram engine uses a camera viewBox that is often wider than the
   // artwork itself, leaving big empty bands around the drawing. Measure the
   // painted layers and fit the rendered view to them so the diagram fills the
@@ -311,7 +343,14 @@ export class ReelRenderer {
   fitStageViewBox(svg, box) {
     const camera = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
     const now = performance.now();
-    if (!this.artBounds || this.artBounds.svg !== svg || now - this.artBounds.at > 250) {
+    const key = this.stageSceneKey(svg);
+    const fresh = !this.artBounds || this.artBounds.svg !== svg;
+    const sceneChanged = !fresh && this.artBounds.key !== key;
+    // A new scene adds all of its entities up front, so the first fit already
+    // covers the entrance. Ignore the key churn while those entities leave
+    // again; recomputing the crop mid-transition made the whole diagram pump.
+    const cooling = sceneChanged && now - this.artBounds.at < 1500;
+    if (fresh || (sceneChanged && !cooling)) {
       let bounds = null;
       for (const layer of svg.querySelectorAll('g[class*="layer-"]')) {
         let part;
@@ -330,7 +369,11 @@ export class ReelRenderer {
             }
           : { x: part.x, y: part.y, right: part.x + part.width, bottom: part.y + part.height };
       }
-      this.artBounds = { svg, at: now, bounds };
+      this.artBounds = { svg, key, at: now, bounds };
+    } else if (sceneChanged) {
+      // Keep the current crop but remember the scene so a later transition can
+      // refit once things are settled.
+      this.artBounds.key = key;
     }
     const bounds = this.artBounds.bounds;
     if (!bounds) return '';
@@ -385,6 +428,243 @@ export class ReelRenderer {
     return text;
   }
 
+  nodePath(root, el) {
+    const path = [];
+    for (let node = el; node && node !== root; node = node.parentElement) {
+      const parent = node.parentElement;
+      if (!parent) return null;
+      path.unshift([...parent.children].indexOf(node));
+    }
+    return path;
+  }
+
+  // Illustration entrances animate cue groups (opacity plus translate/scale)
+  // while the drawing inside each cue stays put. Rasterizing the whole SVG on
+  // every frame to reproduce a fade saturated the renderer and starved the
+  // live GSAP animation. Layerize the shot instead: one raster per cue, then
+  // composite the live cue opacity and transform on the canvas every frame.
+  layerPlan(svg) {
+    const cues = [...svg.querySelectorAll('[data-cue]')];
+    if (cues.length < 2) return null;
+    let parent = cues[0].parentElement;
+    while (parent && parent !== svg && !cues.every((cue) => parent.contains(cue))) {
+      parent = parent.parentElement;
+    }
+    if (!parent || !cues.every((cue) => parent.contains(cue))) return null;
+    const layers = [...parent.children].filter((el) => el.hasAttribute('data-cue'));
+    if (layers.length < 2) return null;
+    // Transforms and opacity above the cue roots are baked into the layer
+    // rasters, so they have to be static. If they animate, use the full frame
+    // path instead.
+    for (let node = parent; node && node !== svg; node = node.parentElement) {
+      if (
+        node.getAttribute('transform') ||
+        node.getAttribute('opacity') ||
+        node.style?.opacity ||
+        node.style?.transform
+      ) {
+        return null;
+      }
+    }
+    if (svg.getAttribute('transform') || svg.getAttribute('opacity') || svg.style?.opacity || svg.style?.transform) {
+      return null;
+    }
+    return { parent, layers };
+  }
+
+  layerStyleText(svg, palette) {
+    return (
+      `:root{${this.vars}}svg{background:transparent}svg text{font-family:${palette.fontFamily};white-space:pre}\n` +
+      // A standalone image restarts CSS animations from zero. The layer's
+      // transform and opacity are applied live, so freeze everything else.
+      `*{animation:none!important;transition:none!important}\n` +
+      this.svgCss(svg)
+    );
+  }
+
+  buildIllustrationSvg(svg, box, styleText, { cue = null, parent = null } = {}) {
+    const clone = svg.cloneNode(true);
+    if (cue) {
+      const path = this.nodePath(svg, cue);
+      if (!path) return '';
+      let node = clone;
+      const keepTags = new Set(['defs', 'style', 'title', 'desc', 'metadata']);
+      for (const index of path) {
+        const target = [...node.children][index];
+        if (!target) return '';
+        for (const child of [...node.children]) {
+          if (child === target || keepTags.has(child.tagName.toLowerCase())) continue;
+          child.remove();
+        }
+        node = target;
+      }
+      node.removeAttribute('transform');
+      node.removeAttribute('opacity');
+      if (node.style) {
+        node.style.removeProperty('transform');
+        node.style.removeProperty('opacity');
+      }
+    } else if (parent) {
+      // Base: everything in the root group except the cue layers.
+      const path = this.nodePath(svg, parent);
+      let node = clone;
+      if (path) {
+        for (const index of path) node = node.children[index];
+        if (node) {
+          for (const child of [...node.children]) {
+            if (child.hasAttribute('data-cue')) child.remove();
+          }
+        }
+      }
+    }
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', String(Math.round(box.w)));
+    clone.setAttribute('height', String(Math.round(box.h)));
+    clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    style.textContent = styleText;
+    clone.append(style);
+    return new XMLSerializer().serializeToString(clone);
+  }
+
+  normalizedCue(el) {
+    const clone = el.cloneNode(true);
+    clone.removeAttribute('transform');
+    clone.removeAttribute('opacity');
+    if (clone.style) {
+      clone.style.removeProperty('transform');
+      clone.style.removeProperty('opacity');
+    }
+    return new XMLSerializer().serializeToString(clone);
+  }
+
+  queueIllustrationPart(part, text, box) {
+    if (!text || part.loading || part.text === text) return;
+    part.loading = true;
+    loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`)
+      .then((image) => {
+        part.text = text;
+        part.image = image;
+      })
+      .catch(() => {
+        // Keep the previous raster and try again on the next refresh.
+      })
+      .finally(() => {
+        part.loading = false;
+        this.wakeRender();
+      });
+  }
+
+  createIllustrationCache(svg, box, palette, plan, key) {
+    const cache = {
+      svg,
+      key,
+      plan,
+      styleText: this.layerStyleText(svg, palette),
+      base: { text: '', image: null, loading: false, at: 0 },
+      layers: [],
+      baseAt: 0,
+    };
+    const baseText = this.buildIllustrationSvg(svg, box, cache.styleText, { parent: plan.parent });
+    this.queueIllustrationPart(cache.base, baseText, box);
+    for (const el of plan.layers) {
+      cache.layers.push({
+        el,
+        text: '',
+        normalized: this.normalizedCue(el),
+        image: null,
+        loading: false,
+        initialized: false,
+        checkAt: 0,
+      });
+    }
+    return cache;
+  }
+
+  refreshIllustrationCache(cache, box) {
+    const now = performance.now();
+    if (!cache.base.loading && now - cache.baseAt > 220) {
+      cache.baseAt = now;
+      const text = this.buildIllustrationSvg(cache.svg, box, cache.styleText, { parent: cache.plan.parent });
+      if (text !== cache.base.text) this.queueIllustrationPart(cache.base, text, box);
+    }
+    for (const part of cache.layers) {
+      if (part.loading) continue;
+      if (!part.initialized) {
+        // Spread the initial decodes across frames so a scene change does not
+        // block the main thread with six full-resolution rasters at once.
+        part.initialized = true;
+        const text = this.buildIllustrationSvg(cache.svg, box, cache.styleText, { cue: part.el });
+        if (text) this.queueIllustrationPart(part, text, box);
+        return;
+      }
+      if (now - part.checkAt < 110) continue;
+      part.checkAt = now;
+      const normalized = this.normalizedCue(part.el);
+      if (normalized === part.normalized) continue;
+      part.normalized = normalized;
+      const text = this.buildIllustrationSvg(cache.svg, box, cache.styleText, { cue: part.el });
+      if (text && text !== part.text) this.queueIllustrationPart(part, text, box);
+    }
+  }
+
+  cueState(el) {
+    let opacity = 1;
+    const inline = el.style?.opacity || el.getAttribute('opacity');
+    if (inline) {
+      const value = Number(inline);
+      if (Number.isFinite(value)) opacity = value;
+    } else if (el.getAttribute('class')) {
+      const value = Number(getComputedStyle(el).opacity);
+      if (Number.isFinite(value)) opacity = value;
+    }
+    const raw = el.style?.transform || el.getAttribute('transform');
+    let matrix = null;
+    if (raw) {
+      try {
+        const m = new DOMMatrix(raw);
+        matrix = { a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f };
+      } catch {
+        matrix = null;
+      }
+    }
+    return { opacity, matrix };
+  }
+
+  drawIllustrationCache(cache, box) {
+    const ctx = this.ctx;
+    if (cache.base.image) ctx.drawImage(cache.base.image, box.x, box.y, box.w, box.h);
+    const camera = (cache.svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    if (camera.length !== 4 || !camera.every(Number.isFinite)) return;
+    const scale = Math.min(box.w / camera[2], box.h / camera[3]);
+    const ox = box.x + (box.w - camera[2] * scale) / 2;
+    const oy = box.y + (box.h - camera[3] * scale) / 2;
+    for (const part of cache.layers) {
+      if (!part.image) continue;
+      const state = this.cueState(part.el);
+      if (!state || state.opacity <= 0.001) continue;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, state.opacity);
+      if (state.matrix) {
+        const m = state.matrix;
+        ctx.translate(ox, oy);
+        ctx.scale(scale, scale);
+        ctx.translate(camera[0], camera[1]);
+        ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+        ctx.translate(-camera[0], -camera[1]);
+        ctx.scale(1 / scale, 1 / scale);
+        ctx.translate(-ox, -oy);
+      }
+      ctx.drawImage(part.image, box.x, box.y, box.w, box.h);
+      ctx.restore();
+    }
+  }
+
+  drawLastArt(box) {
+    if (!this.lastSvg?.image) return;
+    this.ctx.drawImage(this.lastSvg.image, box.x, box.y, box.w, box.h);
+  }
+
   async drawArt(palette, layout) {
     const found = this.artworkSvg();
     if (!found) {
@@ -401,39 +681,77 @@ export class ReelRenderer {
     }
     const { svg, box, mono } = found;
     if (mono) {
+      this.illustrationCache = null;
+      this.pendingIllustration = null;
       await this.drawStage(svg, box, palette);
       return;
     }
-    const clone = svg.cloneNode(true);
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('width', String(Math.round(box.w)));
-    clone.setAttribute('height', String(Math.round(box.h)));
-    clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    const plan = this.layerPlan(svg);
+    if (plan) {
+      const key = `${Math.round(box.w)}x${Math.round(box.h)}|${palette.key}`;
+      let cache = this.illustrationCache;
+      if (!cache || cache.svg !== svg || cache.key !== key) {
+        let pending = this.pendingIllustration;
+        if (!pending || pending.svg !== svg || pending.key !== key) {
+          pending = this.createIllustrationCache(svg, box, palette, plan, key);
+          this.pendingIllustration = pending;
+        }
+        if (!pending.base.image) {
+          // Keep the previous scene on screen for the beat it takes to decode
+          // the new base; on the very first frame, reuse the last full raster.
+          if (cache) this.drawIllustrationCache(cache, box);
+          else this.drawLastArt(box);
+          return;
+        }
+        this.illustrationCache = pending;
+        this.pendingIllustration = null;
+        cache = pending;
+      }
+      this.refreshIllustrationCache(cache, box);
+      this.drawIllustrationCache(cache, box);
+      return;
+    }
+    // No cue layers (or animated ancestors): re-raster the whole frame.
+    this.illustrationCache = null;
+    this.pendingIllustration = null;
+    // Only serialize while no snapshot is decoding. The artwork changes on
+    // every animation tick, so producing and then discarding a string for
+    // every render tick only steals time from the animation and the decoder.
+    if (!this.svgLoading) {
+      const clone = svg.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('width', String(Math.round(box.w)));
+      clone.setAttribute('height', String(Math.round(box.h)));
+      clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
-    const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-    style.textContent =
-      `:root{${this.vars}}svg{background:transparent}svg text{font-family:${palette.fontFamily};white-space:pre}\n` +
-      this.svgCss(svg);
-    clone.insertBefore(style, clone.firstChild);
+      const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+      style.textContent =
+        `:root{${this.vars}}svg{background:transparent}svg text{font-family:${palette.fontFamily};white-space:pre}\n` +
+        this.svgCss(svg);
+      clone.insertBefore(style, clone.firstChild);
 
-    const text = new XMLSerializer().serializeToString(clone);
-    if (text !== this.lastSvgText && !this.svgLoading) {
-      // Decode off the critical path. Waiting on every SVG image makes the
-      // render loop miss its frame budget and stalls the lesson animation.
-      // Draw the latest decoded frame and let the next one arrive when ready.
-      this.svgLoading = true;
-      const image = loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`);
-      image
-        .then((loaded) => {
-          this.lastSvgText = text;
-          this.lastSvg = { image: loaded, box: { ...box } };
-        })
-        .catch(() => {
-          // Keep the previous artwork frame and retry on the next tick.
-        })
-        .finally(() => {
-          this.svgLoading = false;
-        });
+      const text = new XMLSerializer().serializeToString(clone);
+      if (text !== this.lastSvgText) {
+        // Decode off the critical path. Waiting on every SVG image makes the
+        // render loop miss its frame budget and stalls the lesson animation.
+        // Draw the latest decoded frame and let the next one arrive when ready.
+        this.svgLoading = true;
+        const image = loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`);
+        image
+          .then((loaded) => {
+            this.lastSvgText = text;
+            this.lastSvg = { image: loaded, box: { ...box } };
+          })
+          .catch(() => {
+            // Keep the previous artwork frame and retry on the next tick.
+          })
+          .finally(() => {
+            // Clear the gate before waking the loop; otherwise the immediate
+            // render is skipped and the next snapshot waits a whole frame.
+            this.svgLoading = false;
+            this.wakeRender();
+          });
+      }
     }
     if (this.lastSvg?.image) {
       this.lastSvg.box = { ...box };
@@ -450,12 +768,13 @@ export class ReelRenderer {
     if (!viewBox) return;
     const styleText =
       `:root{${this.vars}}svg{background:transparent}svg text{font-family:var(--font, monospace);white-space:pre}\n` +
+      // The page's CSS animations restart from zero every time a layer is
+      // rasterized. Freeze the current state instead (see buildStagePart).
+      `*{animation:none!important;transition:none!important}\n` +
       this.svgCss(svg);
-    const styleKey = `${Math.round(box.w)}x${Math.round(box.h)}|${styleText}`;
-    if (!this.stageCache || this.stageCache.svg !== svg || this.stageCache.styleKey !== styleKey) {
+    if (!this.stageCache) {
       this.stageCache = {
         svg,
-        styleKey,
         viewBox,
         bottom: { text: '', image: null, loading: false, at: 0, promise: null },
         packets: { text: '', image: null, loading: false, at: 0, promise: null },
@@ -463,6 +782,10 @@ export class ReelRenderer {
       };
     }
     const cache = this.stageCache;
+    // Keep the previous rasterized parts as fallbacks across scene and step
+    // changes. They are replaced as soon as the new layers decode, so the
+    // canvas never flashes bare paper in between.
+    cache.svg = svg;
     cache.viewBox = viewBox;
 
     const now = performance.now();
@@ -473,7 +796,7 @@ export class ReelRenderer {
     const packetJob = this.queueStagePart(cache.packets, packetsText, box);
     if (packetJob) jobs.push(packetJob);
 
-    if (now - cache.bottom.at > 200) {
+    if (now - cache.bottom.at > 100) {
       cache.bottom.at = now;
       const text = build(['.layer-floor', '.layer-links'], { grid: true });
       if (text !== cache.bottom.text) {
@@ -481,7 +804,10 @@ export class ReelRenderer {
         if (job) jobs.push(job);
       }
     }
-    if (now - cache.top.at > 100) {
+    // Entities and labels carry the entrance animation, so they need the
+    // freshest possible snapshot. queueStagePart only starts a new decode when
+    // the layer actually changed.
+    if (now - cache.top.at > 25) {
       cache.top.at = now;
       const text = build(['.layer-ents', '.layer-over', '.layer-hud'], {});
       if (text !== cache.top.text) {
@@ -519,9 +845,31 @@ export class ReelRenderer {
     }
     for (const selector of selectors) {
       const group = svg.querySelector(`:scope > ${selector}`);
-      if (group) root.append(group.cloneNode(true));
+      if (!group) continue;
+      const clone = group.cloneNode(true);
+      this.freezeAnimatedState(group, clone);
+      root.append(clone);
     }
     return new XMLSerializer().serializeToString(root);
+  }
+
+  // Snapshot the running CSS animation at its current phase. A standalone SVG
+  // image restarts every CSS animation from 0s on load, which made spotlights
+  // and failure bursts flash repeatedly whenever a layer was re-rasterized.
+  freezeAnimatedState(liveRoot, cloneRoot) {
+    for (const selector of ['.spot', '.moved', '.pulse', '.fx-ring', '.fx-x']) {
+      const liveNodes = liveRoot.querySelectorAll(selector);
+      const cloneNodes = cloneRoot.querySelectorAll(selector);
+      const count = Math.min(liveNodes.length, cloneNodes.length);
+      for (let i = 0; i < count; i += 1) {
+        const style = getComputedStyle(liveNodes[i]);
+        const target = cloneNodes[i].style;
+        target.opacity = style.opacity;
+        target.transform = style.transform === 'none' ? '' : style.transform;
+        target.transformBox = style.transformBox;
+        target.transformOrigin = style.transformOrigin;
+      }
+    }
   }
 
   queueStagePart(part, text, box) {
@@ -540,6 +888,7 @@ export class ReelRenderer {
       .finally(() => {
         part.loading = false;
         part.promise = null;
+        this.wakeRender();
       });
     part.promise = promise;
     return promise;

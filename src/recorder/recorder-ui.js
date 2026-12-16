@@ -1598,7 +1598,9 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
         state.previewW = reel.width;
         state.previewH = reel.height;
         moveReelToStage();
-        reel.start({ capture: true, fps: reelFps });
+        // Render the on-stage preview during countdown, but do not hand any
+        // frames to the video track until MediaRecorder is actually live.
+        reel.start({ capture: false, fps: reelFps });
       } catch (error) {
         resumeLesson();
         state.busy = false;
@@ -1669,8 +1671,18 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
           crop: buildCropOptions(),
         });
       }
-      // MediaRecorder is now live; let the lesson continue from the frame the
-      // take actually starts on.
+      // MediaRecorder's 'start' event fires before the encoder is actually
+      // consuming canvas frames. If we resume the lesson now, GSAP advances
+      // during the warm-up stall and the recorded take jumps when frames
+      // finally flow. Keep the lesson frozen until the first encoded chunk
+      // arrives, then resume so nothing is lost and the entrance is smooth.
+      if (reelMode) {
+        reel?.setCapture(true, reelFps);
+        const t0 = performance.now();
+        while (engine.bytes === 0 && performance.now() - t0 < 3000) {
+          await new Promise((resolve) => window.setTimeout(resolve, 50));
+        }
+      }
       resumeLesson();
       state.busy = false;
       updateControls();
@@ -1902,8 +1914,13 @@ export function mountRecorder({ getContext = () => ({}) } = {}) {
   });
 
   $('recorder-hud-pause').addEventListener('click', () => {
-    if (engine.state === 'paused') engine.resume();
-    else engine.pause();
+    if (engine.state === 'paused') {
+      engine.resume();
+      state.reel?.resumeFrames();
+    } else {
+      engine.pause();
+      state.reel?.pauseFrames();
+    }
   });
   $('recorder-hud-stop').addEventListener('click', async () => {
     $('recorder-hud-stop').disabled = true;
