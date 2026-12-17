@@ -4,7 +4,13 @@ import { shortScenes } from './short-scenes.js';
 // little space at the end of each shot for the answer to land.
 export function beat(id, seconds, caption, voiceover, art) {
   const scene = art ? null : shortScenes[id]();
-  return { id, caption, voiceover, art, scene, duration: seconds * 1000 - 300, holdMs: 300 };
+  // A staged caption uses [start, reduced-motion still, text] on the same
+  // normalized clock as the artwork. Keep the opening line as the fallback.
+  const captions = Array.isArray(caption)
+    ? caption.map(([at, still, text]) => ({ at, still, text }))
+    : undefined;
+  return { id, caption: captions?.[0].text ?? caption, captions, voiceover, art, scene,
+    duration: seconds * 1000 - 300, holdMs: 300 };
 }
 
 export function lesson(id, category, title, phases, terms) {

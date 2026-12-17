@@ -76,6 +76,34 @@ const gateway = (x, y, status) => block(x, y, 'Router', 'radio', 'amber', status
 const edge = (x, y, status) => block(x, y, 'CDN', 'server', 'green', status);
 
 export const shortScenes = {
+  'docker-engine': () => scene({
+    cli: { ...laptop(0, 0, 'docker run'), label: 'Docker CLI' },
+    daemon: block(0, 1.29, 'Docker daemon', 'settings', 'blue', 'Engine API'),
+    runtime: block(0, 2.65, 'Runtime', 'server', 'green', 'Starts process'),
+  }, [flow(['cli', 'daemon', 'runtime'], 'req', { rate: .6 })]),
+  'docker-route': () => scene({
+    cli: { ...laptop(0, 0, 'POST /events'), label: 'curl' },
+    app: block(0, 1.42, 'Audit API', 'server', 'blue', '8080 → 3000'),
+    log: block(0, 2.84, 'Event log', 'file', 'green', 'events.ndjson'),
+  }, [flow(['cli', 'app', 'log'], 'write', { bounce: true, rate: .48 })]),
+  'conc-route': () => scene({
+    client: { ...laptop(0, 0, 'Team 42'), label: 'Dashboard' },
+    api: block(0, 1.29, 'Node.js', 'server', 'green', 'HTTP server'),
+    profile: block(-.82, 2.58, '/profile', 'user', 'orange', 'Team name'),
+    usage: block(.82, 2.58, '/usage', 'clock', 'blue', 'Storage used'),
+  }, [
+    flow(['client', 'api']),
+    // Show the dependencies here. Call timing belongs to the next two traces.
+    flow(['api', 'profile'], 'req', { rate: 0 }),
+    flow(['api', 'usage'], 'req', { rate: 0 }),
+  ]),
+  'wt-shared': () => scene({
+    history: storage(0, 0, 'One repository', 'Shared commits'),
+    draft: block(-.86, 1.42, 'app/', 'file', 'purple', 'queue'),
+    fix: block(.86, 1.42, 'fix/', 'file', 'green', 'loop'),
+    editor: { ...laptop(-.86, 2.78, 'Queue edits'), label: 'player.js' },
+    preview: { ...laptop(.86, 2.78, 'Clean copy'), label: 'player.js' },
+  }, [flow(['history', 'draft', 'editor'], 'write'), flow(['history', 'fix', 'preview'], 'res')]),
   'quota-account': () => scene({
     editor: { ...laptop(-.85, 0, 'Code editor'), label: 'IDE' },
     shell: { ...laptop(.85, 0, 'Terminal'), label: 'CLI' },

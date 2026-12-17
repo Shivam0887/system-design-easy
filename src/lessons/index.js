@@ -8,8 +8,11 @@
 import { internetParts } from './internet-parts.js';
 import { shorts } from './shorts.js';
 import { agentLimits } from './agent-limits.js';
+import { gitWorktrees } from './git-worktrees.js';
+import { docker } from './docker.js';
+import { concurrency } from './concurrency.js';
 
-export const lessons = [...internetParts, ...shorts, agentLimits];
+export const lessons = [...internetParts, ...shorts, agentLimits, gitWorktrees, docker, concurrency];
 
 export function findLesson(id, number = 1) {
   // Preserve links to the original walkthrough. Its connection setup started

@@ -5,6 +5,9 @@ import { failoverShots } from './failover-motion.js';
 import { networkShots } from './network-motion.js';
 import { websiteShots } from './website-motion.js';
 import { limitShots } from './limit-motion.js';
+import { worktreeShots } from './worktree-motion.js';
+import { dockerShots } from './docker-motion.js';
+import { concurrencyShots } from './concurrency-motion.js';
 import { everydayScenes } from './everyday-scenes.js';
 
 function person(x,y,coat,step,scale=1,ticket=false) {
@@ -75,7 +78,10 @@ function goalReply(t) {
     </g></g>`;
 }
 
-const shots = { ...seatShots, ...failoverShots, ...networkShots, ...websiteShots, ...limitShots };
+const shots = {
+  ...seatShots, ...failoverShots, ...networkShots, ...websiteShots, ...limitShots,
+  ...worktreeShots, ...dockerShots, ...concurrencyShots,
+};
 const drawings = {
   ...everydayScenes,
   'ticket-line': t=>ticketOffice(t,false), 'ticket-redirect': t=>ticketOffice(t,true),
@@ -87,19 +93,23 @@ export function createIllustrationLayer(slot) {
   layer.className='short-illustration';
   layer.setAttribute('role','img');
   slot.appendChild(layer);
-  let shot, active, lastSvg;
-  function update({phase,localT}) {
+  let shot, active, lastSvg, lastCaption;
+  function update({phase,localT,captionCue}) {
     if (active!==phase) {
       active=phase;
       shot?.kill();
       shot=null;
       layer.hidden=!phase.art;
       if (!phase.art) return;
-      layer.setAttribute('aria-label',phase.caption);
       if (shots[phase.art]) shot = motionShot(layer, shots[phase.art]);
       lastSvg=null;
     }
     if (!phase.art) return;
+    const caption = captionCue?.text ?? phase.caption;
+    if (lastCaption !== caption) {
+      layer.setAttribute('aria-label', caption);
+      lastCaption = caption;
+    }
     if (shot) {
       shot.progress(localT);
       return;

@@ -668,9 +668,16 @@ function updateAsideCues(cues = []) {
   );
 }
 
+let activeCaptionCue;
+function updateViewerCaption(sample) {
+  activeCaptionCue = sample.captionCue;
+  captionWords = buildWordSpans(activeCaptionCue?.text ?? sample.phase.caption);
+  Z('#phase-text').replaceChildren(...captionWords.flatMap((span, index) => (index ? [' ', span] : [span])));
+  highlightedWord = -1;
+}
+
 function updatePhaseCaption(sample) {
   const numEl = Z('#phase-num');
-  const txtEl = Z('#phase-text');
   const asideNumEl = Z('#aside-phase-num');
   const asideTxtEl = Z('#aside-phase-text');
   const numText = `${sample.phaseIndex + 1} / ${sample.phaseCount}`;
@@ -679,15 +686,12 @@ function updatePhaseCaption(sample) {
   numEl.dataset.single = String(sample.phaseCount === 1);
   if (asideNumEl) asideNumEl.textContent = numText;
 
-  captionWords = buildWordSpans(sample.phase?.caption);
-  txtEl.replaceChildren(...captionWords.flatMap((span, index) => (index ? [' ', span] : [span])));
+  updateViewerCaption(sample);
 
   if (asideTxtEl) {
     asideCaptionWords = buildWordSpans(sample.phase.voiceover || sample.phase.caption);
     asideTxtEl.replaceChildren(...asideCaptionWords.flatMap((span, index) => (index ? [' ', span] : [span])));
   }
-  highlightedWord = -1;
-
   activePhaseIndex = sample.phaseIndex;
   document.querySelectorAll('.notes-phase-btn').forEach((btn, idx) => {
     btn.classList.toggle('is-active', idx === activePhaseIndex);
@@ -1068,6 +1072,7 @@ function mountStepDiagram(idx, { autoplay = true } = {}) {
     onProgress: (sample) => {
       if (token !== mountToken) return;
       updateIllustration?.(sample);
+      if (sample.captionCue !== activeCaptionCue) updateViewerCaption(sample);
       const { index, progress } = captionProgress(sample);
       if (index !== highlightedWord) {
         highlightedWord = index;

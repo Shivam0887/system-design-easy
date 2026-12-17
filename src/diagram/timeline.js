@@ -77,14 +77,22 @@ export function createTimeline(
         break;
       }
     }
-    const rawLocal = (clampedMs - win.startMs) / win.activeMs;
-    const localT = reducedQuery?.matches ? 1 : clamp(rawLocal, 0, 1);
+    const phaseT = clamp((clampedMs - win.startMs) / win.activeMs, 0, 1);
+    const captions = win.phase.captions;
+    const captionIndex = captions?.findLastIndex(cue => phaseT >= cue.at);
+    const captionCue = captions?.[captionIndex];
+    // Reduced motion cuts between authored stills. A jump to the last frame
+    // here would expose the outcome before the viewer sees the example.
+    const localT = reducedQuery?.matches ? (captionCue?.still ?? 1) : phaseT;
     const easedT = easeInOutCubic(localT);
     const totalProgress = clamp(clampedMs / Math.max(1, sequenceMs), 0, 1);
     return {
       phaseIndex: win.index,
       phaseCount: windows.length,
       phase: win.phase,
+      phaseT,
+      captionCue,
+      captionEnd: captions?.[captionIndex + 1]?.at ?? 1,
       localT,
       easedT,
       totalProgress,
