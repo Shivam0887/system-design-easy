@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Lesson scripts · System Design Easy</title>
+  <style>
+    :root {
+      --page: #faf8f3; --rail: #efede6; --ink: #262722; --muted: #626459;
+      --rule: #d9d8cd; --accent: #215476; --selection: #dae9f4;
+      --mono: 'JetBrains Mono', Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--page); color: var(--ink);
+      font: 15px/1.5 Inter, "Segoe UI", sans-serif;
+      display: grid; grid-template-columns: clamp(260px, 25vw, 340px) 1fr;
+      height: 100vh; height: 100dvh;
+    }
+    button, select { font: inherit; color: inherit; cursor: pointer; }
+    button { border: 0; background: transparent; border-radius: 7px; padding: 0; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    aside { padding: 24px 14px; background: var(--rail); border-right: 1px solid var(--rule); overflow: auto; }
+    .brand { margin: 0 10px 26px; display: flex; align-items: center; gap: 12px; font-weight: 700; }
+    .brand svg { background: var(--selection); color: var(--accent); border-radius: 10px; padding: 6px; }
+    .eyebrow, .runtime, .stamp { font: 12px/1.5 var(--mono); color: var(--muted); }
+    .eyebrow { text-transform: uppercase; letter-spacing: .1em; font-weight: 700; }
+    aside .eyebrow { margin: 0 12px 8px; }
+    nav a {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+      text-decoration: none; color: inherit; font-size: 14px; font-weight: 500;
+      padding: 11px 12px; border-radius: 8px; margin-bottom: 3px;
+    }
+    nav a:hover, .line-copy:hover { background: var(--rule); }
+    nav [aria-current="page"], nav [aria-current="page"] .runtime {
+      background: var(--selection); color: var(--accent); font-weight: 700;
+    }
+    #picker { display: none; }
+    main { overflow: auto; min-width: 0; }
+    article { max-width: 910px; padding: 40px clamp(22px, 5vw, 70px) 15vh; margin: auto; }
+    h1 { font: 700 clamp(30px, 3.5vw, 46px)/1.14 Georgia, serif; letter-spacing: -.025em; margin: 12px 0; text-wrap: balance; }
+    .toolbar, .languages, .actions, .copy, label { display: flex; align-items: center; }
+    .toolbar {
+      gap: 10px; justify-content: space-between; flex-wrap: wrap; padding: 16px 0;
+      position: sticky; top: 0; z-index: 1; background: var(--page); border-bottom: 1px solid var(--rule);
+      font-size: 14px; font-weight: 600;
+    }
+    .languages { background: var(--rail); border-radius: 9px; padding: 3px; }
+    .languages button { padding: 7px 14px; color: var(--muted); }
+    [aria-pressed="true"] { background: var(--page); color: var(--ink) !important; box-shadow: 0 1px 3px #0002; }
+    .actions { gap: 16px; }
+    label { gap: 6px; color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 500; }
+    input { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; }
+    .copy { gap: 8px; background: var(--ink); color: var(--page); padding: 10px 15px; }
+    .copy:hover { background: var(--accent); }
+    .row {
+      display: grid; grid-template-columns: 112px 1fr 38px; gap: 18px;
+      padding: 22px 0; border-bottom: 1px solid var(--rule);
+    }
+    .stamp { color: var(--accent); margin-top: 6px; white-space: nowrap; }
+    p { font-size: 18px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; }
+    .cue { color: var(--muted); font-size: 14px; font-style: italic; margin: 3px 0 8px; border-left: 3px solid #e7ad74; padding-left: 10px; }
+    .line-copy { height: 38px; display: grid; place-items: center; color: var(--muted); }
+    #status {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2;
+      background: var(--ink); color: var(--page); border-radius: 8px; box-shadow: 0 3px 12px #0002;
+      padding: 10px 18px; text-align: center; width: max-content; max-width: 94vw;
+    }
+    #status:empty { display: none; }
+    @media (max-width: 960px) {
+      .row { grid-template-columns: 1fr 38px; gap: 6px 12px; padding: 14px 0; }
+      .line-copy { grid-area: 1 / 2; }
+      .passage { grid-column: 1 / -1; }
+      .stamp { margin-top: 10px; }
+    }
+    @media (max-width: 760px) {
+      body { grid-template-columns: 100%; grid-template-rows: auto minmax(0, 1fr); }
+      aside { padding: 12px 16px; border: 0; border-bottom: 1px solid var(--rule); }
+      aside .eyebrow, .brand, nav { display: none; }
+      #picker {
+        display: block; width: 100%; padding: 10px; background: var(--page);
+        border: 1px solid var(--rule); border-radius: 8px; font-weight: 600;
+      }
+      article { padding: 22px 18px 60px; }
+      .toolbar { padding: 10px 0; }
+      .languages, .actions { flex: 1 0 auto; justify-content: space-between; }
+      .languages button { flex: 1; }
+      p { font-size: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M2 10v4m4-9v14m4-16v18m4-14v10m4-12v14m4-9v4"/>
+      </svg>
+      System Design Easy
+    </div>
+    <div class="eyebrow" id="count"></div>
+    <nav aria-label="Lesson scripts"></nav>
+    <select id="picker" aria-label="Choose a lesson"></select>
+  </aside>
+  <main>
+    <article>
+      <div class="eyebrow" id="summary"></div>
+      <h1></h1>
+      <div class="toolbar">
+        <div class="languages" role="group" aria-label="Script language">
+          <button value="hinglish">Hinglish</button>
+          <button value="english">English</button>
+        </div>
+        <div class="actions">
+          <label><input type="checkbox" id="timed"> Include timestamps</label>
+          <button class="copy">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="8" y="8" width="12" height="13" rx="2"/>
+              <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>
+            </svg>
+            Copy script
+          </button>
+        </div>
+      </div>
+      <div id="lines"></div>
+    </article>
+  </main>
+  <div role="status" id="status"></div>
+  <script id="data" type="application/json"><!-- scripts --></script>
+  <script type="module">
+    const $ = selector => document.querySelector(selector);
+    const data = JSON.parse($('#data').textContent);
+    const sealed = typeof data === 'string';
+    const prefix = sealed ? location.hash.slice(1).split('/')[0] + '/' : '';
+    async function unlock() {
+      // The key stays in the URL fragment, which browsers omit from HTTP requests.
+      const hex = prefix.slice(0, -1);
+      if (!/^[a-f0-9]{64}$/.test(hex)) throw new Error('Missing key');
+      const raw = Uint8Array.from(hex.match(/../g), byte => parseInt(byte, 16));
+      const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+      return JSON.parse(new TextDecoder().decode(plain));
+    }
+    let scripts;
+    try {
+      scripts = sealed ? await unlock() : data;
+    } catch {
+      window.addEventListener('hashchange', () => location.reload());
+      $('aside').hidden = true;
+      $('main').style.gridColumn = '1 / -1';
+      $('article').textContent = 'Open the full private link in a browser that supports HTTPS to read these scripts.';
+    }
+    if (scripts) startReader();
+
+    function startReader() {
+      const languages = [...document.querySelectorAll('.languages button')];
+      const picker = $('#picker');
+      const main = $('main');
+      let language = 'hinglish';
+      let lesson;
+      let timer;
+
+      function element(tag, className, text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        node.textContent = text;
+        return node;
+      }
+
+      $('#count').textContent = 'Lesson scripts · ' + scripts.length;
+      const links = scripts.map(script => {
+        const link = element('a', '', script.title);
+        link.href = '#' + prefix + script.id;
+        link.append(element('span', 'runtime', script.lines.at(-1).end));
+        $('nav').append(link);
+        picker.add(new Option(script.title, script.id));
+        return link;
+      });
+
+      const stamp = line => line.start + ' – ' + line.end;
+      async function copy(lines) {
+        const timed = $('#timed').checked;
+        const text = lines.map(line => (timed ? stamp(line) + '\n' : '') + line[language]).join('\n\n');
+        const status = $('#status');
+        const message = lines.length === 1 ? 'Section copied' : 'Script copied';
+        try {
+          await navigator.clipboard.writeText(text);
+          status.textContent = message;
+        } catch {
+          // Keep the exact plain text available when clipboard permission is denied.
+          const field = document.createElement('textarea');
+          field.value = text;
+          field.setAttribute('aria-label', 'Select and copy narration');
+          status.replaceChildren(field);
+          field.focus();
+          field.select();
+          if (document.execCommand('copy')) status.textContent = message;
+          else {
+            clearTimeout(timer);
+            status.prepend('Copy the selected text manually. ');
+            field.onblur = () => status.replaceChildren();
+            return;
+          }
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => status.replaceChildren(), 2000);
+      }
+
+      function renderLines() {
+        for (const button of languages) button.setAttribute('aria-pressed', button.value === language);
+        const container = $('#lines');
+        container.lang = language === 'english' ? 'en' : 'hi-Latn';
+        container.replaceChildren(...lesson.lines.map(line => {
+          const row = element('div', 'row', '');
+          const passage = element('div', 'passage', '');
+          if (language === 'hinglish' && line.cue) passage.append(element('div', 'cue', line.cue));
+          passage.append(element('p', '', line[language]));
+          const button = element('button', 'line-copy', '');
+          button.title = 'Copy section at ' + line.start;
+          button.setAttribute('aria-label', button.title);
+          button.append($('.copy svg').cloneNode(true));
+          button.onclick = () => copy([line]);
+          row.append(element('span', 'stamp', stamp(line)), passage, button);
+          return row;
+        }));
+      }
+
+      function openLesson() {
+        if (sealed && location.hash.slice(1).split('/')[0] + '/' !== prefix) return location.reload();
+        lesson = scripts.find(item => item.id === location.hash.slice(1 + prefix.length)) || scripts[0];
+        picker.value = lesson.id;
+        links.forEach((link, index) => {
+          if (scripts[index] === lesson) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        });
+        $('h1').textContent = lesson.title;
+        $('#summary').textContent = 'Voiceover · ' + lesson.lines.at(-1).end + ' · ' + lesson.lines.length + ' sections';
+        renderLines();
+        main.scrollTop = 0;
+      }
+
+      for (const button of languages) button.onclick = () => {
+        if (language === button.value) return;
+        const rows = [...document.querySelectorAll('.row')];
+        const top = $('.toolbar').getBoundingClientRect().bottom;
+        const index = rows.findIndex(row => row.getBoundingClientRect().bottom > top);
+        const offset = rows[index]?.getBoundingClientRect().top;
+        language = button.value;
+        renderLines();
+        if (index >= 0) main.scrollTop += $('#lines').children[index].getBoundingClientRect().top - offset;
+      };
+      $('.copy').onclick = () => copy(lesson.lines);
+      picker.onchange = () => location.hash = prefix + picker.value;
+      window.addEventListener('hashchange', openLesson);
+      openLesson();
+    }
+  </script>
+</body>
+</html>

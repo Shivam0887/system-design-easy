@@ -16,6 +16,27 @@ npm run build     # builds to dist/
 npm run preview   # serve the production build
 ```
 
+## Unlisted lesson scripts
+
+Production builds serve an encrypted reader at `/scripts/#<key>` over HTTPS.
+The key comes from the ignored local file `script/.reader-key`. Anyone with
+the full link can read all scripts. Append `/docker` to that link to open
+Docker directly. **Include timestamps** applies to both **Copy script** and
+individual sections. Recording directions stay out of the copied text.
+
+The reader pairs timecoded Hinglish narration in `script/<lesson-id>.md` with
+the English voiceover in the lesson catalog. For scripts outside the catalog,
+provide matching English Markdown in `script/english/<lesson-id>.md`. The
+script folder stays out of Git. After editing the narration, run
+`node tools/pack-scripts.js` locally and commit the updated
+`tools/voiceovers.bin`. Keep a backup of the key. The first run creates
+one if it is missing, which changes the link.
+
+For a live local preview, set `SCRIPT_PATH` in the ignored `.env.local` to a
+random URL segment (16–128 letters, digits, underscores or hyphens). Restart
+Vite and visit `/<SCRIPT_PATH>/`. This also adds a plaintext offline copy to
+local builds. Leave `SCRIPT_PATH` unset in CI so only the encrypted reader ships.
+
 ## Built-in screen recorder
 
 The topbar **Record** button opens a browser-only recorder. Nothing is uploaded and no backend is involved.
