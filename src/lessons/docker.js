@@ -7,118 +7,118 @@ const phases = [
   shot('rack', 8, [
     [0, .23, 'A Linux server runs a nightly export on Node 22.'],
     [.53, .89, 'The new audit API requires Node 24.'],
-  ], 'Every night, this Linux server exports the day’s records using Node 22. Now the team wants to deploy an audit API that needs Node 24.'),
+  ], 'Our nightly export needs Node 22. How do we run an audit API that needs Node 24 on the same Linux server?'),
   shot('conflict', 9, [
     [0, .2, 'Both scripts start with /usr/bin/node.'],
     [.36, .53, 'We replace that binary with Node 24.'],
     [.65, .96, 'The exporter rejects the new version on restart.'],
-  ], 'Both scripts use the same Node binary. We upgrade it to 24 for the API. On restart the exporter’s version check fails. It requires 22.'),
+  ], 'Both programs use the same Node installation. We upgrade to 24. The API works, but the exporter checks for 22 and stops.'),
   shot('paths', 8, [
     [0, .28, 'We install each Node version in its own directory.'],
     [.55, .94, 'Both services still use the same operating system.'],
-  ], 'Give each script a different path to Node. Both now pass their version checks. But an operating system upgrade still affects both services.'),
+  ], 'We install both versions in separate folders. That fixes Node, but upgrading the operating system still affects both programs.'),
   shot('vm', 9, [
     [0, .2, 'The teams need to upgrade their systems independently.'],
     [.34, .58, 'We give each service virtual hardware and a guest OS.'],
     [.7, .97, 'Each stack is a virtual machine.'],
-  ], 'The teams need separate OS upgrades. Give each service virtual CPUs, memory and a disk. Each boots its own guest operating system. That’s a virtual machine.'),
+  ], 'Each team could have its own operating system, virtual CPU, memory and disk. That’s a virtual machine, or VM. Each team can upgrade independently.'),
   shot('hypervisor', 9, [
     [0, .24, 'Each VM sees its own CPUs and memory.'],
     [.42, .93, 'The hypervisor maps those resources to the physical server.'],
-  ], 'Both machines see their own hardware. Underneath, a hypervisor schedules their virtual CPUs on real cores and maps guest memory to physical memory.'),
+  ], 'Each VM sees its own hardware. Behind the scenes, a hypervisor shares the physical server’s CPU time and memory between them.'),
   shot('guests', 9, [
     [0, .31, 'Each guest boots a kernel to manage processes and memory.'],
     [.45, .94, 'The exporter can upgrade its kernel independently.'],
-  ], 'Inside each VM, a kernel manages processes and memory. Upgrade one guest and the other keeps its own kernel and Node version.'),
+  ], 'The kernel is the part of the operating system that manages running programs and memory. Each VM has its own, so upgrades stay separate.'),
   shot('boot', 9, [
     [0, .31, 'A new VM boots its OS before the API can start.'],
     [.55, .95, 'Each guest also uses memory for its own OS.'],
-  ], 'To start a fresh VM we boot the kernel, bring up OS services, then launch our API. Each guest uses memory even before our code runs.'),
+  ], 'Before a new VM can run our API, it boots the kernel and starts system services. Both take time and memory.'),
   shot('containers', 9, [
     [0, .24, 'Both services can use the same Linux kernel.'],
     [.34, .63, 'We keep their processes, runtimes and files separate.'],
     [.71, .97, 'Each isolated environment is a container.'],
-  ], 'For these services we can share one Linux kernel. We still keep each runtime, filesystem and set of processes isolated. Each environment is a container.'),
+  ], 'Our services can share a Linux kernel. They just need separate files, running processes and versions of Node. Each isolated environment is a container.'),
   shot('compare', 9, [
     [0, .23, 'Two VMs boot two guest kernels.'],
     [.37, .6, 'The containers share a running kernel.'],
     [.69, .94, 'Starting a process usually takes less time than booting a VM.'],
-  ], 'Count the kernels. Two guests on the left, one shared kernel on the right. Starting a container usually takes less time than booting a fresh VM.'),
+  ], 'On the left, 2 VMs boot 2 kernels. On the right, both containers use 1 running kernel. That’s why containers usually start faster.'),
   shot('namespace', 9, [
     [0, .29, 'Each service sees its own process as PID 1.'],
     [.51, .68, 'The host sees two distinct processes.'],
     [.74, .96, 'Linux gives each container its own PID namespace.'],
-  ], 'Look at the process IDs. Both services can see themselves as process one. The host sees two different IDs. Linux provides those views through PID namespaces.'),
+  ], 'Why do both services show process ID 1? Linux gives each container its own PID namespace. The host sees 2 different IDs.'),
   shot('limits', 9, [
     [0, .22, 'We cap the exporter at half a CPU on average.'],
     [.36, .48, 'It uses 50 ms of CPU time in this 100 ms period.'],
     [.66, .96, 'A control group enforces the limit.'],
-  ], 'Cap the exporter at half a CPU on average. In this example it runs for fifty milliseconds, then waits out the period. A control group enforces that quota.'),
+  ], 'Our exporter gets 50 milliseconds of CPU time every 100 milliseconds. A control group enforces this limit. Use it up and the exporter waits.'),
   shot('boundary', 8, [
     [0, .16, 'A cloud provider gives us a Linux VM.'],
     [.32, .63, 'We run both containers inside that guest.'],
     [.66, .96, 'Both containers share the guest kernel.'],
-  ], 'A cloud provider can give us a Linux VM. Run the two containers inside it. They share the guest kernel while the VM supplies the hardware boundary.'),
+  ], 'We can combine them. Run both containers inside a cloud VM and they share that VM’s Linux kernel.'),
   beat('docker-engine', 9, [
     [0, .16, 'We use Docker to package and run the API.'],
     [.35, .51, 'The CLI sends a request to the Docker daemon.'],
     [.66, .95, 'The daemon uses a runtime to start the container.'],
-  ], 'Now we need a way to package and run the service. The Docker command line sends an API request to the Docker daemon, which manages containers through a runtime.'),
+  ], 'Let’s package the API with Docker. A command goes to a background service called the Docker daemon. It uses a runtime to start containers.'),
   shot('api', 9, [
     [0, .27, 'The API assigns an ID to each new event.'],
     [.39, .57, 'POST appends the event to a log file.'],
     [.68, .94, 'GET reads the saved records.'],
-  ], 'Our API listens on port three thousand. Post an event and it appends a record with an ID. A GET reads the log. We’ll need that ID later.'),
+  ], 'On port 3000, POST saves each event with a unique ID. GET reads the log. We’ll use that ID to check our data.'),
   shot('file', 11, [
     [0, .28, 'The Dockerfile starts from Node 24 on Alpine Linux.'],
     [.34, .6, 'We create a writable directory and copy the server code.'],
     [.68, .97, 'The node user will run the startup command.'],
-  ], 'Start from Node 24 on Alpine. Set the working directory, prepare a writable data folder and copy our server. Run as the node user. CMD supplies the startup command.'),
+  ], 'Our Dockerfile starts with Node 24 on Alpine Linux. Set the working folder, allow data writes and copy the code. Choose user node. CMD sets the startup command.'),
   shot('build', 8, [
     [0, .25, 'We build from the directory containing both files.'],
     [.33, .57, 'The tag identifies this build as audit:v1.'],
     [.72, .96, 'The build produces an image. The server hasn’t started.'],
-  ], 'Run docker build in the example folder. Audit colon v one names the image. The dot supplies the folder Docker can copy files from.'),
+  ], 'Run docker build in this folder. Name the image audit:v1. The final dot tells Docker where to find the files.'),
   shot('layers', 9, [
     [0, .04, 'The base image supplies Alpine Linux and Node.js.'],
     [.32, .56, 'The build adds the data directory and server code.'],
     [.69, .96, 'The image stores the startup command as configuration.'],
-  ], 'Separate the layers. The base brings Alpine files and Node. Our build adds a directory and code. The startup command is configuration. Nothing is running yet.'),
+  ], 'Read the image from the bottom up. Alpine and Node, then our data folder and code. The startup command hasn’t run yet.'),
   shot('run', 10, [
     [0, .31, 'We start a container from audit:v1.'],
     [.46, .66, 'The container gets a writable layer for its own changes.'],
     [.73, .96, 'The --rm flag removes this container when it exits.'],
-  ], 'Run the image. Docker gives the container a writable layer, then starts Node. The image remains unchanged. Dash dash rm removes this container when it exits.'),
+  ], 'With docker run, Node starts inside a container. Changes go into a writable layer, leaving the image intact. With --rm, Docker removes the container on exit.'),
   shot('ports', 9, [
     [0, .28, 'We publish port 8080 on the host’s loopback address.'],
     [.46, .64, 'The API listens on port 3000 inside the container.'],
     [.72, .96, 'Docker forwards local traffic between those ports.'],
-  ], 'The API listens on all interfaces inside the container. We publish it on the host’s loopback address. Local port eighty eighty forwards to three thousand inside.'),
+  ], 'Inside the container, our API listens on port 3000. Docker forwards local requests from port 8080 on the host to that port.'),
   beat('docker-route', 8, [
     [0, .18, 'A second terminal sends POST /events to port 8080.'],
     [.37, .57, 'The API appends one record to events.ndjson.'],
     [.7, .94, 'Once the write succeeds, the API returns HTTP 201.'],
-  ], 'Send a POST from a second terminal. Follow the request to the API and the write to its file. Only after that succeeds do we return created.'),
+  ], 'Send POST /events from another terminal. The API saves the event to a file, then replies with 201 Created.'),
   shot('replace', 9, [
     [0, .27, 'The first container saves the event in its writable layer.'],
     [.37, .51, 'We stop it and run the same image again.'],
     [.69, .98, 'The log is empty. Removing the container deleted that layer.'],
-  ], 'The event is in the container’s writable layer. Stop it and run the same image again. The log is empty. Automatic removal discarded that layer.'),
+  ], 'Stop that container and start another from the same image. The log is empty. Removing the first container also removed the layer holding our event.'),
   shot('volume', 10, [
     [0, .29, 'We mount a named volume at /app/data.'],
     [.46, .7, 'The API now writes new records into the volume.'],
     [.75, .98, 'This change won’t recover the earlier record.'],
-  ], 'Start again with a named volume mounted at slash app slash data. Now writes go into that volume. This protects future records. It can’t recover the deleted one.'),
+  ], 'Let’s keep the records separately. Mount a named volume at /app/data. Future events go there and survive container removal. The deleted event is already gone.'),
   shot('verify', 9, [
     [0, .29, 'We save a new event and copy its ID.'],
     [.4, .62, 'The replacement mounts the same volume.'],
     [.77, .98, 'GET returns the same event ID.'],
-  ], 'Post a new event and note its ID. Replace the container, attach the same volume and read again. Same ID. The data survived the rollout.'),
+  ], 'Save another event. Replace the container, reconnect the volume and run GET. The event ID matches. Our data survived.'),
   shot('deploy', 9, [
     [0, .23, 'We push the tested image to a registry.'],
     [.33, .57, 'The deployment host pulls the image and starts the API.'],
     [.66, .98, 'The exporter still runs on Node 22. The API runs on Node 24.'],
-  ], 'A deployment host can pull the tested image from a registry. The volume stays on its host. Our exporter keeps Node 22, and audit runs Node 24.'),
+  ], 'The registry distributes our image. The volume stays on its host. Now the exporter runs Node 22 alongside the API on Node 24.'),
 ];
 
 export const docker = {
